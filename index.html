@@ -8,10 +8,10 @@ async function start(){
  if(!key)return
  const secret=await crypto.subtle.importKey('raw',Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0)),'AES-GCM',false,['decrypt'])
  const chunks=[]
- bar.max=COUNT
+ bar.max=5
  for(let i=0;i<bar.max;i++){
  status.textContent='Загружаем улицу · '+(i+1)+' из '+bar.max
- const res=await fetch('part'+i+'.bin?v=VERSION')
+ const res=await fetch('part'+i+'.bin?v=885c1c9467811b6e448d7344')
  if(!res.ok)throw Error()
  chunks.push(await res.blob());bar.value++
  }
