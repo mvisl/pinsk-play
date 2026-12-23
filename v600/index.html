@@ -9,12 +9,19 @@ async function start(){
  const secret=await crypto.subtle.importKey('raw',Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0)),'AES-GCM',false,['decrypt'])
  const chunks=[]
  bar.max=8
- for(let i=0;i<bar.max;i++){
- status.textContent='Загружаем улицу · '+(i+1)+' из '+bar.max
- const res=await fetch('part'+i+'.bin?v=a3250eb6d891cc6f96ff19c3')
- if(!res.ok)throw Error()
- chunks.push(await res.blob());bar.value++
+ let nextPart=0
+ async function download(){
+  while(nextPart<bar.max){
+   const i=nextPart++
+   const res=await fetch('part'+i+'.bin?v=a3250eb6d891cc6f96ff19c3')
+   if(!res.ok)throw Error()
+   chunks[i]=await res.blob()
+   bar.value++
+   status.textContent='Загружено · '+bar.value+' из '+bar.max
+  }
  }
+ status.textContent='Загружаем улицу…'
+ await Promise.all(Array.from({length:Math.min(3,bar.max)},download))
  status.textContent='Открываем прогулку…'
  const bytes=new Blob(chunks)
  const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:await bytes.slice(0,12).arrayBuffer()},secret,await bytes.slice(12).arrayBuffer())
