@@ -50,17 +50,11 @@ function display(percent,label,seconds){
  el('eta').textContent=percent===100?'Готово':!Number.isFinite(seconds)?'Оцениваем время':
   minutes?`Осталось ≈ ${minutes} мин ${secondsLeft%60} с`:`Осталось ≈ ${secondsLeft} с`
 }
-const accessStorage='pinsk.play.access.v1'
-const validToken=token=>typeof token==='string'&&/^[A-Za-z0-9_-]{22}$/.test(token)
-function storedToken(){
- try{return localStorage.getItem(accessStorage)}
- catch{return null}
-}
 async function start(){
- const supplied=location.hash.slice(1)
- const key=supplied||storedToken()
- if(!validToken(key))return
- const rawKey=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key))
+ const key=location.hash.slice(1)
+ if(!key)return
+ const rawKey=key.length===22?await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key)):
+  Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
  const secret=await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['decrypt'])
  const partCount=7, total=138655999
  const chunks=[], samples=[]
@@ -134,16 +128,6 @@ async function start(){
   display(Math.min(100,80+Math.floor(.2*value)),label,estimate*(1-setup))
   if(value>=100&&!el('load').classList.contains('ready')){
    el('load').classList.add('ready')
-   if(supplied){
-    try{
-     localStorage.setItem(accessStorage,key)
-     if(storedToken()===key){
-      const clean=new URL(location.href)
-      clean.hash=''
-      history.replaceState(null,'',clean)
-     }
-    }catch{}
-   }
    watchUpdates(release,el('update-game'),()=>{
     try{return frame.contentWindow.pinskSaveForUpdate?.()===true}
     catch{return false}
