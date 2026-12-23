@@ -1,0 +1,25 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><title>Пинск</title>
+<style>body{color:#fff;background:#122c30;display:grid;place-content:center;height:95vh;text-align:center;font:18px system-ui}h1{font:50px Georgia}progress{accent-color:#ffbe49;width:80vw;max-width:380px}</style>
+<h1>Пинск</h1><p id=status>Открой полную ссылку из сообщения</p><progress value=0 max=1></progress>
+<script type=module>
+const status=document.querySelector('p'), bar=document.querySelector('progress')
+async function start(){
+ const key=location.hash.slice(1)
+ if(!key)return
+ const secret=await crypto.subtle.importKey('raw',Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+ const chunks=[]
+ bar.max=8
+ for(let i=0;i<bar.max;i++){
+ status.textContent='Загружаем улицу · '+(i+1)+' из '+bar.max
+ const res=await fetch('part'+i+'.bin?v=a3250eb6d891cc6f96ff19c3')
+ if(!res.ok)throw Error()
+ chunks.push(await res.blob());bar.value++
+ }
+ status.textContent='Открываем прогулку…'
+ const bytes=new Blob(chunks)
+ const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:await bytes.slice(0,12).arrayBuffer()},secret,await bytes.slice(12).arrayBuffer())
+ const html=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).blob()
+ location.replace(URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'})))
+}
+start().catch(()=>status.textContent='Проверь полную ссылку и открой её в свежем Chrome или Safari')
+</script></html>
