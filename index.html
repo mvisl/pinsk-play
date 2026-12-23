@@ -126,8 +126,12 @@ async function start(){
   const setup=value/100
   const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
   display(Math.min(100,80+Math.floor(.2*value)),label,estimate*(1-setup))
-  if(value>=100){
+  if(value>=100&&!el('load').classList.contains('ready')){
    el('load').classList.add('ready')
+   watchUpdates(release,el('update-game'),()=>{
+    try{return frame.contentWindow.pinskSaveForUpdate?.()===true}
+    catch{return false}
+   })
    frame.contentWindow.focus()
   }
  }
@@ -143,10 +147,6 @@ async function start(){
  const doctypeEnd='<!doctype html>'.length
  frame.src=URL.createObjectURL(new Blob([html.slice(0,doctypeEnd),bridge,html.slice(doctypeEnd)],{type:'text/html;charset=utf-8'}))
  document.body.prepend(frame)
- watchUpdates(release,el('update-game'),()=>{
-  try{return frame.contentWindow.pinskSaveForUpdate?.()===true}
-  catch{return false}
- })
 }
 start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
 </script></html>
