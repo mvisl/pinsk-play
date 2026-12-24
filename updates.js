@@ -13,6 +13,18 @@ export async function stagedResponse(version,path){
  }catch{}
  return fetch(url,url.searchParams.has('v')?{cache:'force-cache'}:undefined)
 }
+// Keep authenticated base parts across reloads and small updates.
+export async function rememberBaseParts(base,parts){
+ try{
+  const cache=await updateCache(base.version)
+  if(!cache)return
+  for(const [i,part] of parts.entries()){
+   const url=new URL('./v'+base.version+'/part'+i+'.bin',location.href)
+   url.searchParams.set('v',base.revision)
+   if(!await cache.match(url.href))await cache.put(url.href,new Response(part))
+  }
+ }catch{/* The browser may deny storage or evict these files. */}
+}
 export function updateLevel(current,{version,level}){
  if(level==='critical'||version-current>=3)return 'critical'
  if(level==='important'||version-current>=2)return 'important'

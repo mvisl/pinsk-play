@@ -34,7 +34,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'+location.hash)
 </script>
 <script type=module>
-import { stagedResponse, watchUpdates } from './updates.js'
+import { rememberBaseParts, stagedResponse, watchUpdates } from './updates.js?base-cache=1'
 import { applyReleasePatch } from './release-patch.js'
 const release=620
 const base={version:613,parts:6,bytes:117154408,revision:'0a46c14f7cc3723f9b24143d'}
@@ -120,9 +120,9 @@ async function start(){
  progress(0,true)
  const setupStarted=performance.now()
  const clear=await unpack(new Blob(chunks))
- chunks.length=0
  const baseHtml=await new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).blob()
  const html=patch?applyReleasePatch(baseHtml,patch,base.revision):baseHtml
+ void rememberBaseParts(base,chunks.splice(0))
  const frame=document.createElement('iframe')
  frame.title='Пинск · Улица Ленина'
  frame.allow='autoplay'
