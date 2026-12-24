@@ -69,7 +69,7 @@ async function start(){
  async function download(){
   while(nextPart<partCount){
    const i=nextPart++
-   const res=await fetch('part'+i+'.bin?v=b6513758de46706d8e5e61')
+   const res=await fetch('part'+i+'.bin?v=b6513758de46706d8e5e6123')
    if(!res.ok)throw Error()
    if(!res.body){
     chunks[i]=await res.blob()
