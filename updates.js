@@ -11,7 +11,7 @@ export async function stagedResponse(version,path){
   const response=await cache?.match(url.href)
   if(response)return response
  }catch{}
- return fetch(url)
+ return fetch(url,url.searchParams.has('v')?{cache:'force-cache'}:undefined)
 }
 export function updateLevel(current,{version,level}){
  if(level==='critical'||version-current>=3)return 'critical'
@@ -61,7 +61,9 @@ async function prepare(release,report){
  if(bytes!==release.bytes)throw Error('Incomplete update')
  try{
   const keys=await caches.keys()
-  await Promise.all(keys.filter(key=>key.startsWith(cachePrefix)&&key!==cachePrefix+release.version).map(key=>caches.delete(key)))
+  const keep=new Set([cachePrefix+release.version]);
+  if(Number.isSafeInteger(release.base)&&release.base>0&&release.base<release.version)keep.add(cachePrefix+release.base);
+  await Promise.all(keys.filter(key=>key.startsWith(cachePrefix)&&!keep.has(key)).map(key=>caches.delete(key)))
  }catch{}
 }
 export function watchUpdates(current,button,save){
