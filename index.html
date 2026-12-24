@@ -35,7 +35,7 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
 </script>
 <script type=module>
 import { stagedResponse, watchUpdates } from './updates.js'
-const release=603
+const release=604
 const address=new URL(location.href)
 if(address.searchParams.has('release')){
  address.searchParams.delete('release')
@@ -59,7 +59,7 @@ async function start(){
  const rawKey=key.length===22?await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key)):
   Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
  const secret=await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['decrypt'])
- const partCount=7, total=138844018
+ const partCount=7, total=138843893
  const chunks=[], samples=[]
  let nextPart=0, loaded=0, lastUpdate=0
  const started=performance.now(), startupSeconds=25
@@ -84,7 +84,7 @@ async function start(){
  async function download(){
   while(nextPart<partCount){
    const i=nextPart++
-   const res=await stagedResponse(release,'./v603/part'+i+'.bin?v=26721505765f59b3ef51a1cf')
+   const res=await stagedResponse(release,'./v604/part'+i+'.bin?v=3da246d73c9d9a21976cd790')
    if(!res.ok)throw Error()
    if(!res.body){
     chunks[i]=await res.blob()
@@ -116,7 +116,7 @@ async function start(){
  window.pinskLazy=(id,type)=>{
   if(!/^\d+$/.test(id))return Promise.reject(Error('Неверный ресурс'))
   if(!lazy.has(id)){
-   lazy.set(id,fetch('./v603/extra'+id+'.bin?v=26721505765f59b3ef51a1cf').then(r=>{
+   lazy.set(id,fetch('./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790').then(r=>{
     if(!r.ok)throw Error('Ресурс недоступен')
     return r.blob()
    }).then(unpack).then(blob=>URL.createObjectURL(new Blob([blob],{type})))
