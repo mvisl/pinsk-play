@@ -36,9 +36,9 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
 <script type=module>
 import { rememberBaseParts, stagedResponse, watchUpdates } from './updates.js?base-cache=1'
 import { applyReleasePatch } from './release-patch.js'
-const release=620
-const base={version:613,parts:6,bytes:117154408,revision:'0a46c14f7cc3723f9b24143d'}
-const delta={"bytes":69624,"revision":"6874d0dc273db72e86f163ee"}
+const release=621
+const base={"version":621,"parts":6,"bytes":104095818,"revision":"6129416cebef5066a5bd7393"}
+const delta=null
 const address=new URL(location.href)
 if(address.searchParams.has('release')){
  address.searchParams.delete('release')
@@ -130,7 +130,7 @@ async function start(){
  window.pinskLazy=(id,type)=>{
   if(!/^\d+$/.test(id))return Promise.reject(Error('Неверный ресурс'))
   if(!lazy.has(id)){
-   lazy.set(id,fetch(/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790').then(r=>{
+   lazy.set(id,fetch(id==='15'?'./v621/extra15.bin?v=6b95ceaf23d0918e60444875':/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790').then(r=>{
     if(!r.ok)throw Error('Ресурс недоступен')
     return r.blob()
    }).then(unpack).then(blob=>URL.createObjectURL(new Blob([blob],{type})))
