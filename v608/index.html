@@ -1,0 +1,135 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><title>Пинск</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidden}
+#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:radial-gradient(ellipse at top,#344e50,#142326 72%);transition:opacity .45s}
+#load.ready{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .45s,visibility 0s .45s}
+#load section{width:min(360px,82vw)}
+#loadTrack{width:100%;height:6px;background:#ffffff38;border-radius:8px;overflow:hidden;margin-bottom:12px}
+#bar{width:0;height:100%;background:#efd29d;position:relative;overflow:hidden;border-radius:inherit}
+#loadTrack{position:relative}
+#loadTrack::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(125deg,transparent 0 11px,#fff2 11px 19px,transparent 19px 24px);background-size:60px 100%;animation:candy 1.15s linear infinite}
+@keyframes candy{to{background-position:60px 0}}
+@media(prefers-reduced-motion:reduce){#loadTrack::after{animation:none}}
+@media(prefers-reduced-motion:reduce){#bar:after{display:none}}
+@keyframes shine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#percent,#eta{font-variant-numeric:tabular-nums}
+#phase{color:#b3c9c7;font-size:13px;text-align:left;margin-top:9px;min-height:1.5em}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+</style>
+<div id="load"><section>
+ <div style="font:600 12px system-ui;letter-spacing:.36em;color:#efd29d">ПИНСК</div>
+ <div style="font:clamp(27px,5vw,41px) Georgia;margin:10px 0 34px">Улица Ленина</div>
+ <div id="loadTrack" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
+ <div style="display:flex;justify-content:space-between;gap:12px"><span id="eta"></span><span id="percent">0%</span></div>
+ <div id="phase" role="status">Открой полную ссылку из сообщения</div>
+ <small style="position:fixed;bottom:16px;left:0;width:100%;color:#afbfba">Люди и питомцы · Grab3D · CC0<br>Продавец · vinish.dev · CC BY 4.0</small>
+</section></div>
+<script type=module>
+const el=id=>document.getElementById(id)
+const status=el('phase')
+function display(percent,label,seconds){
+ el('loadTrack').setAttribute('aria-valuenow',percent)
+ el('bar').style.width=percent+'%'
+ el('percent').textContent=percent+'%'
+ if(status.textContent!==label)status.textContent=label
+ const secondsLeft=Math.max(1,Math.ceil(seconds))
+ const minutes=Math.floor(secondsLeft/60)
+ el('eta').textContent=percent===100?'Готово':!Number.isFinite(seconds)?'Оцениваем время':
+  minutes?`Осталось ≈ ${minutes} мин ${secondsLeft%60} с`:`Осталось ≈ ${secondsLeft} с`
+}
+async function start(){
+ const key=location.hash.slice(1)
+ if(!key)return
+ const rawKey=key.length===22?await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key)):
+  Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
+ const secret=await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['decrypt'])
+ const partCount=7, total=130133013
+ const chunks=[], samples=[]
+ let nextPart=0, loaded=0, lastUpdate=0
+ const started=performance.now(), startupSeconds=25
+ samples.push([started,0])
+ function progress(bytes,force=false){
+  loaded+=bytes
+  const now=performance.now()
+  if(!force&&now-lastUpdate<200)return
+  lastUpdate=now
+  samples.push([now,loaded])
+  while(samples.length>2&&samples[1][0]<now-6000)samples.shift()
+  const [then,before]=samples[0]
+  const rate=(loaded-before)/Math.max(1,now-then)
+  const netSeconds=now-started>=1500&&rate>0?(total-loaded)/rate/1000:NaN
+  const percent=force?80:Math.min(79,Math.floor(80*loaded/total))
+  display(percent,force?'Открываем игру…':'Скачиваем улицу и персонажей…',startupSeconds+netSeconds)
+ }
+ function unpack(bytes){
+  return bytes.slice(0,12).arrayBuffer().then(async iv=>
+   new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv},secret,await bytes.slice(12).arrayBuffer())]))
+ }
+ async function download(){
+  while(nextPart<partCount){
+   const i=nextPart++
+   const res=await fetch('part'+i+'.bin?v=e1a6f3596c5f751de86e9f0d')
+   if(!res.ok)throw Error()
+   if(!res.body){
+    chunks[i]=await res.blob()
+    progress(chunks[i].size)
+    continue
+   }
+   const reader=res.body.getReader(), buffers=[]
+   for(;;){
+    const {done,value}=await reader.read()
+    if(done)break
+    buffers.push(value)
+    progress(value.byteLength)
+   }
+   chunks[i]=new Blob(buffers)
+  }
+ }
+ display(0,'Скачиваем улицу и персонажей…',NaN)
+ await Promise.all(Array.from({length:Math.min(3,partCount)},download))
+ if(loaded!==total)throw Error()
+ progress(0,true)
+ const setupStarted=performance.now()
+ const clear=await unpack(new Blob(chunks))
+ chunks.length=0
+ const html=await new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).blob()
+ const frame=document.createElement('iframe')
+ frame.title='Пинск · Улица Ленина'
+ frame.allow='autoplay'
+ const lazy=new Map()
+ window.pinskLazy=(id,type)=>{
+  if(!/^\d+$/.test(id))return Promise.reject(Error('Неверный ресурс'))
+  if(!lazy.has(id)){
+   lazy.set(id,fetch(id==='8'?'../v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'../v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790').then(r=>{
+    if(!r.ok)throw Error('Ресурс недоступен')
+    return r.blob()
+   }).then(unpack).then(blob=>URL.createObjectURL(new Blob([blob],{type})))
+    .catch(error=>{lazy.delete(id);throw error}))
+  }
+  return lazy.get(id)
+ }
+ window.pinskLoadingStage=(value,label)=>{
+  const elapsed=(performance.now()-setupStarted)/1000
+  const setup=value/100
+  const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
+  display(Math.min(100,80+Math.floor(.2*value)),label,estimate*(1-setup))
+  if(value>=100){
+   el('load').classList.add('ready')
+   frame.contentWindow.focus()
+  }
+ }
+ const bridge=`<style>#load{visibility:hidden!important}</style><script>
+ Object.defineProperty(window,'pinskStage',{set(fn){
+  Object.defineProperty(window,'pinskStage',{value:(value,label)=>{
+   fn(value,label);parent.pinskLoadingStage(value,label)
+  },writable:true,configurable:true})
+ },configurable:true});
+ window.pinskLazy=(id,type)=>parent.pinskLazy(id,type);
+ <\/script>`
+ const doctypeEnd='<!doctype html>'.length
+ frame.src=URL.createObjectURL(new Blob([html.slice(0,doctypeEnd),bridge,html.slice(doctypeEnd)],{type:'text/html;charset=utf-8'}))
+ document.body.prepend(frame)
+}
+start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
+</script></html>
