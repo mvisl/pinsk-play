@@ -36,9 +36,9 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
 <script type=module>
 import { stagedResponse, watchUpdates } from './updates.js'
 import { applyReleasePatch } from './release-patch.js'
-const release=615
+const release=616
 const base={version:613,parts:6,bytes:117154408,revision:'0a46c14f7cc3723f9b24143d'}
-const delta={"bytes":36242,"revision":"444ea7ff1cd2a5f19e9d66dd"}
+const delta={"bytes":38857,"revision":"75e84f058b332ee74cc404ac"}
 const address=new URL(location.href)
 if(address.searchParams.has('release')){
  address.searchParams.delete('release')
