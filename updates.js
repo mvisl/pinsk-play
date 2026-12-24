@@ -55,7 +55,7 @@ async function prepare(release,report){
    const url=new URL('./v'+release.version+'/part'+i+'.bin',location.href)
    url.searchParams.set('v',release.revision)
    const existing=await cache?.match(url.href)
-   const response=existing||await fetch(url,{cache:'force-cache'})
+   const response=existing||await fetch(url,{cache:'no-store'})
    if(!response.ok)throw Error('Download failed')
    const store=cache&&!existing?cache.put(url.href,response.clone()).catch(()=>{}):null
    if(response.body){
@@ -69,8 +69,12 @@ async function prepare(release,report){
    await store
   }
  }
- await Promise.all(Array.from({length:Math.min(3,release.parts)},download))
- if(bytes!==release.bytes)throw Error('Incomplete update')
+ const results=await Promise.allSettled(Array.from({length:Math.min(3,release.parts)},download))
+ const failure=results.find(result=>result.status==='rejected')
+ if(failure||bytes!==release.bytes){
+  try{await caches.delete(cachePrefix+release.version)}catch{}
+  throw failure?.reason??Error('Incomplete update')
+ }
  try{
   const keys=await caches.keys()
   const keep=new Set([cachePrefix+release.version]);
