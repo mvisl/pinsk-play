@@ -10,9 +10,11 @@ body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidd
 #loadTrack{position:relative}
 #loadTrack::after{content:"";position:absolute;inset:0 -60px 0 0;pointer-events:none;background:repeating-linear-gradient(125deg,transparent 0 11px,#fff2 11px 19px,transparent 19px 24px);background-size:60px 100%;will-change:transform;animation:candy 1.15s linear infinite}
 @keyframes candy{to{transform:translateX(-60px)}}
-#load.ready #loadTrack::after{animation:none}
+#load[data-failed] #loadTrack::after,#load.ready #loadTrack::after{animation:none}
 @media(prefers-reduced-motion:reduce){#loadTrack::after{animation:none}}
 #percent,#eta{font-variant-numeric:tabular-nums}
+#retry{margin-top:16px;border:0;border-radius:12px;background:#efd29d;color:#142326;
+ padding:12px 24px;font:600 16px system-ui;min-height:48px;cursor:pointer}
 #phase{color:#b3c9c7;font-size:13px;text-align:left;margin-top:9px;min-height:1.5em}
 #update-game{position:fixed;z-index:2;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
  padding:7px 13px;border:1px solid #fff5;border-radius:18px;font:600 13px system-ui;color:#fff;background:#29483d;cursor:pointer}
@@ -29,18 +31,18 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
  <div id="loadTrack" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
  <div style="display:flex;justify-content:space-between;gap:12px"><span id="eta"></span><span id="percent">0%</span></div>
  <div id="phase" role="status">Открой полную ссылку из сообщения</div>
+ <button id="retry" hidden type="button">Попробовать снова</button>
  <small style="position:fixed;bottom:16px;left:0;width:100%;color:#afbfba">Люди и питомцы · Grab3D · CC0<br>Продавец · vinish.dev · CC BY 4.0</small>
 </section></div>
 <script>
 if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'+location.hash)
 </script>
 <script type=module>
-import { stagedResponse, watchUpdates } from './updates.js?base-cache=2'
-import {applyReleasePatch} from './release-patch.js'
-import {compact641} from './compact641.js'
-const release=641
-const base={"version":636,"parts":4,"bytes":77706280,"revision":"45a81d053c068f511e09a9e6"}
-const delta={"bytes":14957,"revision":"4bade0043a652ac934ac8157"}
+import { watchUpdates } from './updates.js?base-cache=2'
+import {read641} from './read641.js?startup=2'
+import {compact641} from './compact641.js?startup=2'
+import {base,delta,download641,openParts,makeLazy} from './parts641.js?startup=2'
+const release=delta.version
 const address=new URL(location.href)
 if(address.searchParams.has('release')){
  address.searchParams.delete('release')
@@ -48,6 +50,13 @@ if(address.searchParams.has('release')){
 }
 const el=id=>document.getElementById(id)
 const status=el('phase')
+function fail(message){
+ el('load').dataset.failed='true'
+ el('eta').textContent='Загрузка остановлена'
+ status.textContent=message
+ el('retry').hidden=false
+ el('retry').onclick=()=>location.reload()
+}
 function display(percent,label,seconds){
  el('loadTrack').setAttribute('aria-valuenow',percent)
  el('bar').style.width=percent+'%'
@@ -68,9 +77,9 @@ async function start(){
  const rawKey=key.length===22?await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key)):
   Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
  const secret=await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['decrypt'])
- const partCount=base.parts, total=base.bytes+(delta?.bytes??0)
+ const total=base.bytes+delta.bytes
  const samples=[]
- let nextPart=0, loaded=0, lastUpdate=0
+ let loaded=0, lastUpdate=0, fromCache=0
  const started=performance.now(), setupKey='pinsk-light-setup-seconds'
  let startupSeconds=25
  try{
@@ -83,10 +92,10 @@ async function start(){
   const now=performance.now()
   if(!force&&now-lastUpdate<200)return
   lastUpdate=now
-  samples.push([now,loaded])
+  samples.push([now,loaded-fromCache])
   while(samples.length>2&&samples[1][0]<now-6000)samples.shift()
   const [then,before]=samples[0]
-  const rate=(loaded-before)/Math.max(1,now-then)
+  const rate=(loaded-fromCache-before)/Math.max(1,now-then)
   const netSeconds=now-started>=1500&&rate>0?(total-loaded)/rate/1000:NaN
   const percent=force?80:Math.min(79,Math.floor(80*loaded/total))
   display(percent,force?'Открываем игру…':'Скачиваем улицу и персонажей…',startupSeconds+netSeconds)
@@ -95,89 +104,32 @@ async function start(){
   return bytes.slice(0,12).arrayBuffer().then(async iv=>
    new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv},secret,await bytes.slice(12).arrayBuffer())]))
  }
- // Assemble each response in its own fixed span. Transfer ownership to
- // the unpacker rather than retaining response chunks beside a merged Blob.
- const db=await new Promise(resolve=>{
-  try{
-   const request=indexedDB.open('pinsk-light-v636',1)
-   request.onupgradeneeded=()=>request.result.createObjectStore('parts')
-   request.onsuccess=()=>resolve(request.result)
-   request.onerror=request.onblocked=()=>resolve(null)
-  }catch{resolve(null)}
- })
- const missing=[]
- function storePart(i,value){
-  return new Promise((resolve,reject)=>{
-   const tx=db.transaction('parts',value?'readwrite':'readonly')
-   const store=tx.objectStore('parts'),key=base.revision+'-'+i
-   const request=value?store.put(value,key):store.get(key)
-   tx.oncomplete=()=>resolve(request.result)
-   tx.onabort=tx.onerror=()=>reject(Error('Storage'))
+ display(0,'Проверяем сохранённые файлы…',NaN)
+ const cache=await openParts()
+ let result
+ try{
+  result=await download641(cache,(version,path)=>fetch(path,{signal:AbortSignal.timeout(180000)}),(length,hit)=>{
+   if(hit)fromCache+=length
+   progress(length)
   })
- }
- const packed=new Uint8Array(base.bytes)
- async function download(){
-  while(nextPart<partCount){
-   const i=nextPart++,start=i*20000000,end=Math.min(start+20000000,base.bytes)
-   const cached=db&&await storePart(i).catch(()=>null)
-   if(cached instanceof ArrayBuffer&&cached.byteLength===end-start){
-    packed.set(new Uint8Array(cached),start)
-    progress(cached.byteLength)
-    continue
-   }
-   missing.push(i)
-   const res=await stagedResponse(base.version,'./v'+base.version+'/part'+i+'.bin?v='+base.revision)
-   if(!res.ok)throw Error()
-   const reader=res.body?.getReader()
-   let offset=start
-   for(;;){
-    const {done,value}=reader?await reader.read():{value:new Uint8Array(await res.arrayBuffer())}
-    if(done)break
-    if(offset+value.length>end)throw Error('Unexpected length')
-    packed.set(value,offset);offset+=value.length
-    progress(value.length)
-    if(!reader)break
-   }
-   if(offset!==end)throw Error('Incomplete download')
-  }
- }
- display(0,'Скачиваем улицу и персонажей…',NaN)
- async function downloadPatch(){
-  if(!delta)return null
-  const response=await stagedResponse(release,'./v'+release+'/part0.bin?v='+delta.revision)
-  if(!response.ok)throw Error('Не удалось загрузить обновление')
-  const bytes=await response.blob()
-  if(bytes.size!==delta.bytes)throw Error('Обновление загружено не полностью')
-  progress(bytes.size)
-  const clear=await unpack(bytes)
-  return new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).json()
- }
- const [patch]=await Promise.all([downloadPatch(),...Array.from({length:Math.min(3,partCount)},download)])
+ }catch{
+  fail('Не удалось получить все файлы. Проверьте интернет и продолжите загрузку.')
+  return
+ }finally{cache?.close()}
+ const {packed,patch:encrypted}=result
+ performance.mark('pinsk-cached',{detail:fromCache})
+ const clear=await unpack(new Blob([encrypted]))
+ const patch=await new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).json()
  if(loaded!==total)throw Error()
  progress(0,true)
+ performance.mark('pinsk-package')
  const setupStarted=performance.now()
  const stage=v=>display(v,'Подготавливаем игру…',NaN)
  const game=await (async()=>{
- let source
-  try{
-   source=new Uint8Array(await crypto.subtle.decrypt(
-    {name:'AES-GCM',iv:packed.subarray(0,12)},secret,packed.subarray(12)))
-  }catch(error){
-   if(db&&missing.length<partCount){
-    db.close()
-    indexedDB.deleteDatabase('pinsk-light-v636')
-   }
-   throw error
-  }
+  const source=new Uint8Array(await crypto.subtle.decrypt(
+   {name:'AES-GCM',iv:packed.subarray(0,12)},secret,packed.subarray(12)))
+  performance.mark('pinsk-auth')
   stage(81)
-  // Cache only ciphertext after the complete package authenticated.
-  // Each transaction owns just one part. Storage denial is non-fatal.
-  if(db)for(const i of missing){
-   try{
-    await storePart(i,packed.slice(i*20000000,(i+1)*20000000).buffer)
-   }catch{break}
-  }
-  db?.close()
   packed.buffer.transfer?.(0)
   let at=0
   const stream=new ReadableStream({
@@ -187,11 +139,11 @@ async function start(){
     at+=65536
    }
   }).pipeThrough(new DecompressionStream('gzip'))
-  const original=await new Response(stream).blob()
-  source.buffer.transfer?.(0)
-  const patched=applyReleasePatch(original,patch,base.revision)
-  return compact641(patched,stage)
+  try{
+   return await compact641(read641(stream,patch,base.revision),stage)
+  }finally{source.buffer.transfer?.(0)}
  })()
+ performance.mark('pinsk-split')
  const {html}=game
  window.takeCars=()=>{delete window.takeCars;const value=game.cars;delete game.cars;return value}
  window.takeRig=()=>{delete window.takeRig;const value=game.compressed;delete game.compressed;return value}
@@ -199,40 +151,36 @@ async function start(){
  for(const [name,blob] of Object.entries(game.files))files[name]=URL.createObjectURL(blob)
  delete game.files
  window.takeFiles=()=>{delete window.takeFiles;return files}
- await new Promise(resolve=>setTimeout(resolve,600))
+ display(88,'Запускаем графику и готовим улицу…',NaN)
+ await new Promise(resolve=>setTimeout(resolve,100))
  const frame=document.createElement('iframe')
+ let lastStage=performance.now()
  const monitor=setInterval(()=>{
   try{
    const msg=frame.contentDocument?.getElementById('err')?.textContent
-   if(msg){
+   if(msg||performance.now()-lastStage>45000){
     clearInterval(monitor)
-    status.textContent='Игра не запустилась. Закройте вкладку и откройте ссылку снова.'
+    frame.remove()
+    fail(msg?'Браузер не смог запустить графику. Попробуйте ещё раз.':'Подготовка улицы заняла слишком много времени. Попробуйте ещё раз.')
    }
   }catch{}
  },1000)
  frame.title='Пинск · Улица Ленина'
  frame.allow='autoplay'
- const lazy=new Map()
- window.pinskLazy=(id,type)=>{
-  if(!/^\d+$/.test(id))return Promise.reject(Error('Неверный ресурс'))
-  if(!lazy.has(id)){
-   lazy.set(id,fetch(id==='16'?'./v623/extra16.bin?v=447dd13940376782915700e0':id==='17'?'./v623/extra17.bin?v=ca7698d83e5c014a6ba7c20c':id==='15'?'./v621/extra15.bin?v=6b95ceaf23d0918e60444875':/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790').then(r=>{
-    if(!r.ok)throw Error('Ресурс недоступен')
-    return r.blob()
-   }).then(unpack).then(blob=>URL.createObjectURL(new Blob([blob],{type})))
-    .catch(error=>{lazy.delete(id);throw error}))
-  }
-  return lazy.get(id)
- }
+ const pathFor=id=>id==='16'?'./v623/extra16.bin?v=447dd13940376782915700e0':id==='17'?'./v623/extra17.bin?v=ca7698d83e5c014a6ba7c20c':id==='15'?'./v621/extra15.bin?v=6b95ceaf23d0918e60444875':/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790'
+ window.pinskLazy=makeLazy(pathFor,secret,unpack)
  window.pinskLoadingStage=(value,label)=>{
-  const elapsed=(performance.now()-setupStarted)/1000
+  if(el('load').dataset.failed||el('load').classList.contains('ready'))return
+  lastStage=performance.now()
+  const elapsed=(lastStage-setupStarted)/1000
   const setup=value/100
   const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
-  display(Math.min(100,87+Math.floor(.13*value)),label,estimate*(1-setup))
-  if(value>=100&&!el('load').classList.contains('ready')){
+  display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup))
+  if(value>=100){
    try{
     if(elapsed>=2&&elapsed<=120)localStorage.setItem(setupKey,String(elapsed))
    }catch{}
+   performance.mark('pinsk-control')
    clearInterval(monitor)
    el('load').classList.add('ready')
    watchUpdates(release,el('update-game'),()=>{
@@ -248,7 +196,7 @@ async function start(){
  },configurable:true})
  Object.defineProperty(window,'pinskStage',{set(fn){
   Object.defineProperty(window,'pinskStage',{value:(value,label)=>{
-   fn(value,label);parent.pinskLoadingStage(value,label)
+   fn(value,label);if(value<100)parent.pinskLoadingStage(value,label)
   },writable:true,configurable:true})
  },configurable:true});
  window.pinskLazy=(id,type)=>parent.pinskLazy(id,type);
@@ -257,7 +205,8 @@ async function start(){
  const doctypeEnd='<!doctype html>'.length
  frame.src=URL.createObjectURL(new Blob([html.slice(0,doctypeEnd),bridge,html.slice(doctypeEnd)],{type:'text/html;charset=utf-8'}))
  frame.addEventListener('load',()=>URL.revokeObjectURL(frame.src),{once:true})
+ performance.mark('pinsk-frame')
  document.body.prepend(frame)
 }
-start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
+start().catch(()=>fail('Не удалось открыть игру. Проверьте, что ссылка скопирована целиком.'))
 </script></html>
