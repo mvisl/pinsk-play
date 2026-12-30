@@ -43,7 +43,7 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
 <script type=module>
 import { watchUpdates } from './updates.js?base-cache=2'
 import {read641} from './read641.js?startup=2'
-import {compact641} from './compact641.js?startup=4'
+import {compact641} from './compact641.js?startup=8'
 import {base,delta,download641,openParts,makeLazy} from './parts641.js?startup=2'
 const release=delta.version
 const address=new URL(location.href)
@@ -53,8 +53,21 @@ if(address.searchParams.has('release')){
 }
 const el=id=>document.getElementById(id)
 const status=el('phase'),activity=el('phaseActivity')
-let shown=0
+let shown=0,safe=false,recovering=false
+const safeKey='pinsk-light-safe641'
+try{safe=sessionStorage.getItem(safeKey)==='1'}catch{}
+function retrySafe(){
+ if(recovering)return true
+ if(safe)return false
+ try{sessionStorage.setItem(safeKey,'1')}catch{return false}
+ recovering=true
+ el('load').classList.remove('ready')
+ display(shown,'Перезапуск с облегчённой графикой…',NaN,true)
+ setTimeout(()=>location.reload(),350)
+ return true
+}
 function fail(message){
+ el('load').classList.remove('ready')
  el('load').dataset.failed='true'
  activity.hidden=true
  el('eta').textContent='Загрузка остановлена'
@@ -150,13 +163,13 @@ async function start(){
    }
   }).pipeThrough(new DecompressionStream('gzip'))
   try{
-   return await compact641(read641(stream,patch,base.revision),stage)
+   return await compact641(read641(stream,patch,base.revision),stage,safe)
   }finally{source.buffer.transfer?.(0)}
  })()
  performance.mark('pinsk-split')
  const {html}=game
  window.takeCars=()=>{delete window.takeCars;const value=game.cars;delete game.cars;return value}
- window.takeRig=()=>{delete window.takeRig;const value=game.compressed;delete game.compressed;return value}
+ window.takeRig=()=>{delete window.takeRig;const value=safe?null:game.compressed;delete game.compressed;return value}
  const files={}
  for(const [name,blob] of Object.entries(game.files))files[name]=URL.createObjectURL(blob)
  delete game.files
@@ -168,9 +181,10 @@ async function start(){
  const monitor=setInterval(()=>{
   try{
    const msg=frame.contentDocument?.getElementById('err')?.textContent
-   if(msg||performance.now()-lastStage>45000){
+   if(msg||performance.now()-lastStage>55000){
     clearInterval(monitor)
     frame.remove()
+    if(retrySafe())return
     fail(msg?'Браузер не смог запустить графику. Попробуйте ещё раз.':'Подготовка улицы заняла слишком много времени. Попробуйте ещё раз.')
    }
   }catch{}
@@ -179,6 +193,7 @@ async function start(){
  frame.allow='autoplay'
  const pathFor=id=>id==='16'?'./v623/extra16.bin?v=447dd13940376782915700e0':id==='17'?'./v623/extra17.bin?v=ca7698d83e5c014a6ba7c20c':id==='15'?'./v621/extra15.bin?v=6b95ceaf23d0918e60444875':/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790'
  window.pinskLazy=makeLazy(pathFor,secret,unpack)
+ window.pinskGraphicsLost=()=>{if(!retrySafe())fail('Браузер потерял графику. Попробуйте снова.')}
  window.pinskLoadingStage=(value,label)=>{
   if(el('load').dataset.failed||el('load').classList.contains('ready'))return
   const now=performance.now()
@@ -205,6 +220,8 @@ async function start(){
   }
  }
  const bridge=`<style>#load{visibility:hidden!important}</style><script>
+ window.pinskSafeGraphics=${safe};
+ document.addEventListener('webglcontextlost',()=>parent.pinskGraphicsLost(),true);
  Object.defineProperty(window,'pinskFiles',{set(){
   Object.defineProperty(window,'pinskFiles',{value:parent.takeFiles(),writable:true,configurable:true})
  },configurable:true})
