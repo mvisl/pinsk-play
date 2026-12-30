@@ -12,7 +12,15 @@ body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidd
 @keyframes candy{to{transform:translateX(-60px)}}
 #load.ready #loadTrack::after{animation:none}
 @media(prefers-reduced-motion:reduce){#loadTrack::after{animation:none}}
+#phaseActivity{height:3px;margin-top:8px;border-radius:2px;background:#ffffff26;overflow:hidden}
+#phaseActivity::before{content:"";display:block;width:32%;height:100%;background:#efd29d;
+ transform:translateX(-100%);animation:phaseActivity 1.35s ease-in-out infinite;will-change:transform}
+#phaseActivity[hidden]::before,#load.ready #phaseActivity::before{animation:none}
+@keyframes phaseActivity{to{transform:translateX(415%)}}
+@media(prefers-reduced-motion:reduce){#phaseActivity::before{animation:none;transform:none}}
 #percent,#eta{font-variant-numeric:tabular-nums}
+#retry{margin-top:16px;border:0;border-radius:12px;background:#efd29d;color:#142326;
+ padding:12px 24px;font:600 16px system-ui;min-height:48px;cursor:pointer}
 #phase{color:#b3c9c7;font-size:13px;text-align:left;margin-top:9px;min-height:1.5em}
 #update-game{position:fixed;z-index:2;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
  padding:7px 13px;border:1px solid #fff5;border-radius:18px;font:600 13px system-ui;color:#fff;background:#29483d;cursor:pointer}
@@ -20,15 +28,33 @@ body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidd
 #update-meter[hidden]{display:none}
 #update-game[data-level=important]{background:#f0cc7c;color:#25200e}
 #update-game[data-level=critical]{background:#8d3034}
+#asset-progress{position:fixed;z-index:1;top:calc(50px + env(safe-area-inset-top,0px));left:50%;
+ translate:-50%;width:40px;height:40px;display:grid;place-items:center;isolation:isolate;
+ border-radius:50%;background:#17292de8;color:#fff;font:600 11px system-ui;
+ font-variant-numeric:tabular-nums;pointer-events:none}
+#asset-progress[hidden]{display:none}
+#asset-progress::before{content:"";position:absolute;inset:0;border-radius:inherit;
+ background:conic-gradient(#b0dfd0 calc(var(--percent,0)*1%),#ffffff36 0);
+ mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 0)}
+#asset-progress[data-phase="prepare"]::before{background:conic-gradient(#b0dfd0 28%,#ffffff36 0);
+ animation:asset-progress-spin 1s linear infinite}
+#asset-progress[data-phase="done"]{color:#b2efaa;font-size:21px;animation:asset-progress-exit .25s ease-in 1s both}
+#asset-progress[data-phase="done"]::before{background:#a2de95}
+@keyframes asset-progress-spin{to{transform:rotate(1turn)}}
+@keyframes asset-progress-exit{to{opacity:0;transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){#asset-progress::before,#asset-progress[data-phase="done"]{animation:none}}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 </style>
 <button id="update-game" type="button" hidden><span aria-live="polite">Обновить игру</span><progress id="update-meter" max="100" hidden aria-label="Загрузка обновления"></progress></button>
+<div id="asset-progress" role="progressbar" aria-label="Загрузка модели Игорька" hidden><span aria-hidden="true"></span></div>
 <div id="load"><section>
  <div style="font:600 12px system-ui;letter-spacing:.36em;color:#efd29d">ПИНСК</div>
  <div style="font:clamp(27px,5vw,41px) Georgia;margin:10px 0 34px">Улица Ленина</div>
  <div id="loadTrack" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
  <div style="display:flex;justify-content:space-between;gap:12px"><span id="eta"></span><span id="percent">0%</span></div>
  <div id="phase" role="status">Открой полную ссылку из сообщения</div>
+ <div id="phaseActivity" aria-hidden="true" hidden></div>
+ <button id="retry" hidden type="button">Попробовать снова</button>
  <small style="position:fixed;bottom:16px;left:0;width:100%;color:#afbfba">Люди и питомцы · Grab3D · CC0<br>Продавец · vinish.dev · CC BY 4.0</small>
 </section></div>
 <script>
@@ -174,5 +200,11 @@ async function start(){
  frame.src=URL.createObjectURL(new Blob([html.slice(0,doctypeEnd),bridge,html.slice(doctypeEnd)],{type:'text/html;charset=utf-8'}))
  document.body.prepend(frame)
 }
-start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
+const compactEntry=/^#[A-Za-z0-9_-]{22}$/.test(location.hash)&&
+ !!window.DecompressionStream&&!!window.crypto?.subtle&&
+ (/Android/i.test(navigator.userAgent)||(navigator.deviceMemory??Infinity)<=4||navigator.hardwareConcurrency<=4)
+const startup=()=>start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
+if(compactEntry){
+ import('./launch-lite641.js?startup=69').then(({startLight641})=>startLight641({rootProfile:true}),startup)
+}else startup()
 </script></html>

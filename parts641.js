@@ -19,7 +19,12 @@ export const parts=hashes.map((hash,i)=>{
   path:'./v'+release.version+'/part'+index+'.bin?v='+release.revision}
 })
 
-export const street641={length:31239337,hash:'421f317fd6509ac540989d386616e43fb24e15b118ecc70554b384a216c218c2',
+export const street641={length:18088161,hash:'6beef6b5de418ba9db1bb05b3faf8eb6060b91e94a8a337511a8ad39edaadb74',
+ key:'street-fit36-6beef6b5de418ba9',path:'./v641/street-fit36.bin?v=6beef6b5de418ba9',assetEnd:90123566}
+export const street60={"length":12119269,"hash":"0731ea2c0d1748596ee658c3fe5f04127261c08e2696c23a9723ad5d7fd9ceaf","assetEnd":84578038,"assetCount":74,"key":"street-vehicle60-0731ea2c0d174859","path":"./v641/street-vehicle60.bin?v=0731ea2c0d174859"}
+export const street57={"length":14015109,"hash":"36e60631683d33b89208c04bf9efaa7e3aed9f8358fdbf7cb6358bd200bbac21","path":"./v641/street-dialogue57.bin?v=36e60631683d33b8","assetEnd":84578038,"assetCount":74,"key":"pinsk-street57-36e60631683d33b8"}
+export const dialogue57={"length":4072664,"hash":"e5c429958ff3299e553458166f01cf0480ad1cb1e4e5baa6ec51fb39313d9b42","path":"./v641/dialogue57.bin?v=e5c429958ff3299e","assetCount":140,"key":"pinsk-dialogue57-e5c429958ff3299e"}
+export const classicStreet641={length:31239337,hash:'421f317fd6509ac540989d386616e43fb24e15b118ecc70554b384a216c218c2',
  key:'street-light-'+delta.revision,path:'./v641/street-light.bin?v=421f317fd6509ac5'}
 export const avatar641={length:47740036,hash:'28c9d52f7ad986c1fa68d3c988fcd6ec69f8d45085454653701e6a54f4a860eb',
  key:'avatar-light-'+delta.revision,path:'./v641/avatar-light.bin?v=28c9d52f7ad986c1'}
@@ -60,6 +65,13 @@ export async function readPart(part,out,cache,request,progress){
  if(written!==out.length||!await valid(out,part.hash))throw Error('Invalid part')
  // Copy exactly this span. Storing out.buffer would duplicate the entire base.
  try{await cache?.put(part.key,out.slice().buffer)}catch{}
+}
+
+export async function readAvatar641(entry,secret,signal,progress,preparing){
+ const packed=new Uint8Array(entry.length)
+ await readPart(entry,packed,null,()=>fetch(entry.path,{signal}),progress)
+ preparing()
+ return crypto.subtle.decrypt({name:'AES-GCM',iv:packed.subarray(0,12)},secret,packed.subarray(12))
 }
 
 export async function download641(cache,request,progress){

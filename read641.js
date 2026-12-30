@@ -97,8 +97,13 @@ function scanBytes(chunks,outputSize){
 }
 
 // The authenticated core omits only the complete archive of avatar scripts.
-export function readCore641(stream){
- const start=9438101,end=73095321,original=108630307;
+const assetStart641=73100219,assetEnd641=107742570;
+export function readCore641(stream,assetEnd=assetEnd641,assetCount=214){
+ const start=9438101,end=73095321;
+ if(!Number.isSafeInteger(assetEnd)||assetEnd<=assetStart641||assetEnd>assetEnd641)
+  throw Error('Invalid street asset table length')
+ if(!Number.isSafeInteger(assetCount)||assetCount<=0||assetCount>214)throw Error('Invalid street asset count')
+ const original=108630307+assetEnd-assetEnd641;
  const reader=stream.getReader()
  async function* chunks(){
   let complete=false
@@ -116,6 +121,7 @@ export function readCore641(stream){
  const page=scanBytes(chunks(),original-(end-start))
  let position=0,skipped=false
  return {
+  assetEnd,assetCount,
   async take(to){
    if(to<position||to>original||(!skipped&&to>start))throw Error('Invalid core read')
    const value=await page.take(to-(skipped?end-start:0))

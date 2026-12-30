@@ -2,7 +2,9 @@
 // other layout. Only the launch page uses this adapter, never save data.
 export async function compact641(page,stage){
  const parts=[],decoder=new TextDecoder('utf-8',{fatal:true})
+ const originalAssetEnd=107742570,assetEnd=page.assetEnd??originalAssetEnd
  async function replace(at,expected,replacement){
+  if(at>=originalAssetEnd)at+=assetEnd-originalAssetEnd
   parts.push(await page.take(at),replacement)
   if(decoder.decode(await page.take(at+new TextEncoder().encode(expected).length))!==expected)throw Error('Unexpected layout')
  }
@@ -48,7 +50,7 @@ export async function compact641(page,stage){
 
  // Incremental split at complete JSON values. Single files are bounded by
  // the largest shipped texture. Keep object URLs alive for return trips.
- const files={},start=73100219,finish=107742570
+ const files={},start=73100219,finish=assetEnd
  await replace(start,'{','{}')
  let pending=''
  for(let p=start+1;p<finish-1;p+=524288){
@@ -63,7 +65,7 @@ export async function compact641(page,stage){
    files[name]=new Blob([decode(url.slice(comma+1))],{type:url.slice(5,comma-7)})
   }
  }
- if(Object.keys(files).length!==214||pending)throw Error('Incomplete assets')
+ if(Object.keys(files).length!==(page.assetCount??214)||pending)throw Error('Incomplete assets')
  if(decoder.decode(await page.take(finish))!=='}')throw Error('Incomplete table')
  stage(87)
  await replace(107883071,"const {scene:body,animations}=await new GLTFLoader().parseAsync(bytes.buffer,'');","const {scene:body,animations}=await new GLTFLoader().parseAsync(bytes.buffer,'');\n const seen=new Set();\n body.traverse(node=>{\n  if(!node.isMesh)return;\n  for(const m of [].concat(node.material))for(const t of Object.values(m)){\n   if(!t?.isTexture||seen.has(t.source))continue;\n   seen.add(t.source);\n   fitTexture(t,t===m.map?2048:1024);\n  }\n });")

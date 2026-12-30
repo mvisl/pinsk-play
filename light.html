@@ -24,9 +24,25 @@ body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidd
 #update-meter[hidden]{display:none}
 #update-game[data-level=important]{background:#f0cc7c;color:#25200e}
 #update-game[data-level=critical]{background:#8d3034}
+#asset-progress{position:fixed;z-index:1;top:calc(50px + env(safe-area-inset-top,0px));left:50%;
+ translate:-50%;width:40px;height:40px;display:grid;place-items:center;isolation:isolate;
+ border-radius:50%;background:#17292de8;color:#fff;font:600 11px system-ui;
+ font-variant-numeric:tabular-nums;pointer-events:none}
+#asset-progress[hidden]{display:none}
+#asset-progress::before{content:"";position:absolute;inset:0;border-radius:inherit;
+ background:conic-gradient(#b0dfd0 calc(var(--percent,0)*1%),#ffffff36 0);
+ mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 0)}
+#asset-progress[data-phase="prepare"]::before{background:conic-gradient(#b0dfd0 28%,#ffffff36 0);
+ animation:asset-progress-spin 1s linear infinite}
+#asset-progress[data-phase="done"]{color:#b2efaa;font-size:21px;animation:asset-progress-exit .25s ease-in 1s both}
+#asset-progress[data-phase="done"]::before{background:#a2de95}
+@keyframes asset-progress-spin{to{transform:rotate(1turn)}}
+@keyframes asset-progress-exit{to{opacity:0;transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){#asset-progress::before,#asset-progress[data-phase="done"]{animation:none}}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 </style>
 <button id="update-game" type="button" hidden><span aria-live="polite">Обновить игру</span><progress id="update-meter" max="100" hidden aria-label="Загрузка обновления"></progress></button>
+<div id="asset-progress" role="progressbar" aria-label="Загрузка модели Игорька" hidden><span aria-hidden="true"></span></div>
 <div id="load"><section>
  <div style="font:600 12px system-ui;letter-spacing:.36em;color:#efd29d">ПИНСК · LIGHT</div>
  <div style="font:clamp(27px,5vw,41px) Georgia;margin:10px 0 34px">Улица Ленина</div>
@@ -41,261 +57,6 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'+location.hash)
 </script>
 <script type=module>
-import { watchUpdates } from './updates.js?base-cache=2'
-import {read641,readCore641} from './read641.js?startup=3'
-import {compact641} from './compact641.js?startup=11'
-import {base,delta,download641,openParts,makeLazy,parts,readPart,street641,avatar641} from './parts641.js?startup=4'
-const release=delta.version
-const address=new URL(location.href)
-if(address.searchParams.has('release')){
- address.searchParams.delete('release')
- history.replaceState(null,'',address)
-}
-const el=id=>document.getElementById(id)
-const status=el('phase'),activity=el('phaseActivity')
-let shown=0,safe=false,recovering=false
-const safeKey='pinsk-light-safe641'
-try{safe=sessionStorage.getItem(safeKey)==='1'}catch{}
-function retrySafe(){
- if(recovering)return true
- if(safe)return false
- try{sessionStorage.setItem(safeKey,'1')}catch{return false}
- recovering=true
- el('load').classList.remove('ready')
- display(shown,'Перезапуск с облегчённой графикой…',NaN,true)
- setTimeout(()=>location.reload(),350)
- return true
-}
-function fail(message){
- el('load').classList.remove('ready')
- el('load').dataset.failed='true'
- activity.hidden=true
- el('eta').textContent='Загрузка остановлена'
- status.textContent=message
- el('retry').hidden=false
- el('retry').onclick=()=>location.reload()
-}
-function display(percent,label,seconds,busy=false){
- percent=shown=Math.max(shown,percent)
- activity.hidden=!busy||percent===100
- el('loadTrack').setAttribute('aria-valuenow',percent)
- el('bar').style.width=percent+'%'
- el('percent').textContent=percent+'%'
- if(status.textContent!==label)status.textContent=label
- const secondsLeft=Math.max(1,Math.ceil(seconds))
- const minutes=Math.floor(secondsLeft/60)
- el('eta').textContent=percent===100?'Готово':!Number.isFinite(seconds)?'':
-  minutes?`Осталось ≈ ${minutes} мин ${secondsLeft%60} с`:`Осталось ≈ ${secondsLeft} с`
-}
-async function start(){
- const key=location.hash.slice(1)
- if(!key)return
- if(!window.DecompressionStream||!window.crypto?.subtle){
-  status.textContent='Для запуска нужен современный Safari или Chrome.'
-  return
- }
- const rawKey=key.length===22?await crypto.subtle.digest('SHA-256',new TextEncoder().encode('pinsk-play:'+key)):
-  Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
- const secret=await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['decrypt'])
- display(0,'Проверяем сохранённые файлы…',NaN)
- const cache=await openParts()
- const legacyKey='pinsk-light-old-package'
- let preferLegacy=false,legacyCached=false,coreCached=false
- try{preferLegacy=sessionStorage.getItem(legacyKey)==='1'}catch{}
- if(!preferLegacy&&cache){
-  try{
-   coreCached=await cache.has(street641.key)
-   if(!coreCached)legacyCached=(await Promise.all(parts.map(part=>cache.has(part.key)))).every(Boolean)
-  }catch{}
- }
- const useCore=/Android/i.test(navigator.userAgent)&&!preferLegacy&&!legacyCached
- const total=useCore?street641.length:base.bytes+delta.bytes
- const download=(version,path)=>fetch(path,{signal:AbortSignal.timeout(180000)})
- const samples=[]
- let loaded=0, lastUpdate=0, fromCache=0
- const started=performance.now(), setupKey='pinsk-light-setup-seconds'
- let startupSeconds=25
- try{
-  const measured=Number(localStorage.getItem(setupKey))
-  if(measured>=2&&measured<=120)startupSeconds=measured
- }catch{}
- samples.push([started,0])
- function progress(bytes,force=false){
-  loaded+=bytes
-  const now=performance.now()
-  if(!force&&now-lastUpdate<200)return
-  lastUpdate=now
-  samples.push([now,loaded-fromCache])
-  while(samples.length>2&&samples[1][0]<now-6000)samples.shift()
-  const [then,before]=samples[0]
-  const rate=(loaded-fromCache-before)/Math.max(1,now-then)
-  const netSeconds=now-started>=1500&&rate>0?(total-loaded)/rate/1000:NaN
-  const percent=force?80:Math.min(79,Math.floor(80*loaded/total))
-  const megabytes=bytes=>Math.floor(bytes/1000000)
-  display(percent,force?'Проверяем файлы игры…':`Скачиваем блоки · ${megabytes(loaded)} из ${megabytes(total)} МБ`,
-   force?NaN:startupSeconds+netSeconds,force)
- }
- function unpack(bytes){
-  return bytes.slice(0,12).arrayBuffer().then(async iv=>
-   new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv},secret,await bytes.slice(12).arrayBuffer())]))
- }
- let packed,patch
- const bytesLoaded=(length,hit)=>{
-  if(hit)fromCache+=length
-  progress(length)
- }
- try{
-  if(useCore){
-   packed=new Uint8Array(street641.length)
-   await readPart(street641,packed,cache,()=>download(641,street641.path),bytesLoaded)
-  }else{
-   const result=await download641(cache,download,bytesLoaded)
-   packed=result.packed
-   const clear=await unpack(new Blob([result.patch]))
-   patch=await new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).json()
-  }
- }catch{
-  fail('Не удалось получить все файлы. Проверьте интернет и продолжите загрузку.')
-  if(useCore)el('retry').onclick=()=>{
-   try{sessionStorage.setItem(legacyKey,'1')}catch{}
-   location.reload()
-  }
-  return
- }finally{cache?.close()}
- performance.mark('pinsk-cached',{detail:fromCache})
- if(loaded!==total)throw Error()
- progress(0,true)
- performance.mark('pinsk-package')
- performance.mark('pinsk-start-bytes',{detail:total})
- const setupStarted=performance.now()
- const stage=v=>display(v,v<87?'Распаковываем улицу и модель…':'Готовим игровые материалы…',NaN,true)
- const game=await (async()=>{
-  const source=new Uint8Array(await crypto.subtle.decrypt(
-   {name:'AES-GCM',iv:packed.subarray(0,12)},secret,packed.subarray(12)))
-  performance.mark('pinsk-auth')
-  stage(81)
-  packed.buffer.transfer?.(0)
-  let at=0
-  const stream=new ReadableStream({
-   pull(controller){
-    if(at>=source.length){controller.close();return}
-    controller.enqueue(source.subarray(at,at+65536))
-    at+=65536
-   }
-  }).pipeThrough(new DecompressionStream('gzip'))
-  try{
-   return await compact641(useCore?readCore641(stream):read641(stream,patch,base.revision),stage,safe)
-  }finally{source.buffer.transfer?.(0)}
- })()
- performance.mark('pinsk-split')
- const {html}=game
- window.takeCars=()=>{delete window.takeCars;const value=game.cars;delete game.cars;return value}
- async function loadRemoteAvatar(){
-  const packedAvatar=new Uint8Array(avatar641.length)
-  await readPart(avatar641,packedAvatar,null,()=>download(641,avatar641.path),()=>{})
-  const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:packedAvatar.subarray(0,12)},secret,packedAvatar.subarray(12))
-  return new Blob([bytes])
- }
- window.takeRig=()=>{
-  delete window.takeRig
-  const value=safe?null:useCore?loadRemoteAvatar:game.compressed
-  delete game.compressed
-  return value
- }
- const files={}
- for(const [name,blob] of Object.entries(game.files))files[name]=URL.createObjectURL(blob)
- delete game.files
- window.takeFiles=()=>{delete window.takeFiles;return files}
- display(88,'Готовим ближайшие улицы и графику…',NaN,true)
- await new Promise(resolve=>setTimeout(resolve,100))
- const frame=document.createElement('iframe')
- let lastStage=performance.now(),highestStage=-1
- const monitor=setInterval(()=>{
-  try{
-   const msg=frame.contentDocument?.getElementById('err')?.textContent
-   if(msg||performance.now()-lastStage>55000){
-    clearInterval(monitor)
-    frame.remove()
-    if(retrySafe())return
-    fail(msg?'Браузер не смог запустить графику. Попробуйте ещё раз.':'Подготовка улицы заняла слишком много времени. Попробуйте ещё раз.')
-   }
-  }catch{}
- },1000)
- frame.title='Пинск · Улица Ленина'
- frame.allow='autoplay'
- const pathFor=id=>id==='16'?'./v623/extra16.bin?v=447dd13940376782915700e0':id==='17'?'./v623/extra17.bin?v=ca7698d83e5c014a6ba7c20c':id==='15'?'./v621/extra15.bin?v=6b95ceaf23d0918e60444875':/^(10|11|12|13|14)$/.test(id)?'./v617/extra'+id+'.bin?v=68e57ce432e173115506ad4b':id==='9'?'./v610/extra9.bin?v=b86bb86fb58ff2b9379ff15a':id==='8'?'./v606/extra8.bin?v=eb8cda78e987ff2772d892d8':'./v604/extra'+id+'.bin?v=3da246d73c9d9a21976cd790'
- const optionalModels=new Set(['2','8','9','15','16','17'])
- const cautious=/Android/i.test(navigator.userAgent)&&(navigator.deviceMemory??4)<=4
- let optionalAfter=Infinity
- function waitForModel(id){
-  if(!cautious||!optionalModels.has(id))return
-  return new Promise(resolve=>{
-   const ready=()=>!document.hidden&&performance.now()>=optionalAfter&&frame.contentWindow?.pinskIdleAssets?.()
-   const retry=()=>setTimeout(check,600)
-   function check(){
-    if(!ready()){retry();return}
-    if(window.requestIdleCallback){
-     requestIdleCallback(deadline=>{
-      if(ready()&&deadline.timeRemaining()>=6)resolve()
-      else retry()
-     },{timeout:1000})
-    }else resolve()
-   }
-   check()
-  })
- }
- window.pinskLazy=makeLazy(pathFor,secret,unpack,undefined,waitForModel)
- window.pinskGraphicsLost=()=>{if(!retrySafe())fail('Браузер потерял графику. Попробуйте снова.')}
- window.pinskLoadingStage=(value,label)=>{
-  if(el('load').dataset.failed||el('load').classList.contains('ready'))return
-  const now=performance.now()
-  if(value>highestStage){
-   highestStage=value
-   lastStage=now
-  }
-  const elapsed=(now-setupStarted)/1000
-  const setup=value/100
-  const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
-  display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup),value<100)
-  if(value>=100){
-   try{
-    if(elapsed>=2&&elapsed<=120)localStorage.setItem(setupKey,String(elapsed))
-   }catch{}
-   performance.mark('pinsk-control')
-   optionalAfter=now+4000
-   clearInterval(monitor)
-   el('load').classList.add('ready')
-   watchUpdates(release,el('update-game'),()=>{
-    try{return frame.contentWindow.pinskSaveForUpdate?.()===true}
-    catch{return false}
-   })
-   frame.contentWindow.focus()
-  }
- }
- const bridge=`<style>#load{visibility:hidden!important}</style><script>
- window.pinskSafeGraphics=${safe};
- document.addEventListener('webglcontextlost',()=>parent.pinskGraphicsLost(),true);
- Object.defineProperty(window,'pinskFiles',{set(){
-  Object.defineProperty(window,'pinskFiles',{value:parent.takeFiles(),writable:true,configurable:true})
- },configurable:true})
- Object.defineProperty(window,'pinskStage',{set(fn){
-  Object.defineProperty(window,'pinskStage',{value:(value,label)=>{
-   fn(value,label);if(value<100)parent.pinskLoadingStage(value,label)
-  },writable:true,configurable:true})
- },configurable:true});
- window.pinskLazy=(id,type)=>parent.pinskLazy(id,type);
- window.pinskSaveForUpdate=()=>typeof saveGame==='function'&&saveGame(saveKey);
- window.pinskIdleAssets=()=>{
-  if(typeof restoredGame==='undefined'||!restoredGame||document.hidden)return false;
-  return !keys.size&&!mobileMove.x&&!mobileMove.y&&!mobileLook.x&&!mobileLook.y&&
-   !strideVelocity.lengthSq()&&!play.drive?.speed
- };
- <\/script>`
- const doctypeEnd='<!doctype html>'.length
- frame.src=URL.createObjectURL(new Blob([html.slice(0,doctypeEnd),bridge,html.slice(doctypeEnd)],{type:'text/html;charset=utf-8'}))
- frame.addEventListener('load',()=>URL.revokeObjectURL(frame.src),{once:true})
- performance.mark('pinsk-frame')
- document.body.prepend(frame)
-}
-start().catch(()=>fail('Не удалось подготовить игру. Попробуйте снова.'))
+import {startLight641} from './launch-lite641.js?startup=69'
+startLight641()
 </script></html>
