@@ -154,7 +154,7 @@ async function start(){
  display(88,'Запускаем графику и готовим улицу…',NaN)
  await new Promise(resolve=>setTimeout(resolve,100))
  const frame=document.createElement('iframe')
- let lastStage=performance.now()
+ let lastStage=performance.now(),highestStage=-1
  const monitor=setInterval(()=>{
   try{
    const msg=frame.contentDocument?.getElementById('err')?.textContent
@@ -171,8 +171,12 @@ async function start(){
  window.pinskLazy=makeLazy(pathFor,secret,unpack)
  window.pinskLoadingStage=(value,label)=>{
   if(el('load').dataset.failed||el('load').classList.contains('ready'))return
-  lastStage=performance.now()
-  const elapsed=(lastStage-setupStarted)/1000
+  const now=performance.now()
+  if(value>highestStage){
+   highestStage=value
+   lastStage=now
+  }
+  const elapsed=(now-setupStarted)/1000
   const setup=value/100
   const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
   display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup))
