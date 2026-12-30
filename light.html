@@ -8,10 +8,12 @@ body{margin:0;background:#142326;color:#fff9ef;font:14px system-ui;overflow:hidd
 #loadTrack{width:100%;height:6px;background:#ffffff38;border-radius:8px;overflow:hidden;margin-bottom:12px}
 #bar{width:0;height:100%;background:#efd29d;position:relative;overflow:hidden;border-radius:inherit}
 #loadTrack{position:relative}
-#loadTrack::after{content:"";position:absolute;inset:0 -60px 0 0;pointer-events:none;background:repeating-linear-gradient(125deg,transparent 0 11px,#fff2 11px 19px,transparent 19px 24px);background-size:60px 100%;will-change:transform;animation:candy 1.15s linear infinite}
-@keyframes candy{to{transform:translateX(-60px)}}
-#load[data-failed] #loadTrack::after,#load.ready #loadTrack::after{animation:none}
-@media(prefers-reduced-motion:reduce){#loadTrack::after{animation:none}}
+#phaseActivity{height:3px;margin-top:8px;border-radius:2px;background:#ffffff26;overflow:hidden}
+#phaseActivity::before{content:"";display:block;width:32%;height:100%;background:#efd29d;
+ transform:translateX(-100%);animation:phaseActivity 1.35s ease-in-out infinite;will-change:transform}
+#phaseActivity[hidden]::before,#load.ready #phaseActivity::before{animation:none}
+@keyframes phaseActivity{to{transform:translateX(415%)}}
+@media(prefers-reduced-motion:reduce){#phaseActivity::before{animation:none;transform:none}}
 #percent,#eta{font-variant-numeric:tabular-nums}
 #retry{margin-top:16px;border:0;border-radius:12px;background:#efd29d;color:#142326;
  padding:12px 24px;font:600 16px system-ui;min-height:48px;cursor:pointer}
@@ -31,6 +33,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
  <div id="loadTrack" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
  <div style="display:flex;justify-content:space-between;gap:12px"><span id="eta"></span><span id="percent">0%</span></div>
  <div id="phase" role="status">Открой полную ссылку из сообщения</div>
+ <div id="phaseActivity" aria-hidden="true" hidden></div>
  <button id="retry" hidden type="button">Попробовать снова</button>
  <small style="position:fixed;bottom:16px;left:0;width:100%;color:#afbfba">Люди и питомцы · Grab3D · CC0<br>Продавец · vinish.dev · CC BY 4.0</small>
 </section></div>
@@ -40,7 +43,7 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
 <script type=module>
 import { watchUpdates } from './updates.js?base-cache=2'
 import {read641} from './read641.js?startup=2'
-import {compact641} from './compact641.js?startup=2'
+import {compact641} from './compact641.js?startup=3'
 import {base,delta,download641,openParts,makeLazy} from './parts641.js?startup=2'
 const release=delta.version
 const address=new URL(location.href)
@@ -49,22 +52,26 @@ if(address.searchParams.has('release')){
  history.replaceState(null,'',address)
 }
 const el=id=>document.getElementById(id)
-const status=el('phase')
+const status=el('phase'),activity=el('phaseActivity')
+let shown=0
 function fail(message){
  el('load').dataset.failed='true'
+ activity.hidden=true
  el('eta').textContent='Загрузка остановлена'
  status.textContent=message
  el('retry').hidden=false
  el('retry').onclick=()=>location.reload()
 }
-function display(percent,label,seconds){
+function display(percent,label,seconds,busy=false){
+ percent=shown=Math.max(shown,percent)
+ activity.hidden=!busy||percent===100
  el('loadTrack').setAttribute('aria-valuenow',percent)
  el('bar').style.width=percent+'%'
  el('percent').textContent=percent+'%'
  if(status.textContent!==label)status.textContent=label
  const secondsLeft=Math.max(1,Math.ceil(seconds))
  const minutes=Math.floor(secondsLeft/60)
- el('eta').textContent=percent===100?'Готово':!Number.isFinite(seconds)?'Оцениваем время':
+ el('eta').textContent=percent===100?'Готово':!Number.isFinite(seconds)?'':
   minutes?`Осталось ≈ ${minutes} мин ${secondsLeft%60} с`:`Осталось ≈ ${secondsLeft} с`
 }
 async function start(){
@@ -98,7 +105,9 @@ async function start(){
   const rate=(loaded-fromCache-before)/Math.max(1,now-then)
   const netSeconds=now-started>=1500&&rate>0?(total-loaded)/rate/1000:NaN
   const percent=force?80:Math.min(79,Math.floor(80*loaded/total))
-  display(percent,force?'Открываем игру…':'Скачиваем улицу и персонажей…',startupSeconds+netSeconds)
+  const megabytes=bytes=>Math.floor(bytes/1000000)
+  display(percent,force?'Проверяем файлы игры…':`Скачиваем блоки · ${megabytes(loaded)} из ${megabytes(total)} МБ`,
+   force?NaN:startupSeconds+netSeconds,force)
  }
  function unpack(bytes){
   return bytes.slice(0,12).arrayBuffer().then(async iv=>
@@ -118,13 +127,14 @@ async function start(){
  }finally{cache?.close()}
  const {packed,patch:encrypted}=result
  performance.mark('pinsk-cached',{detail:fromCache})
+ display(80,'Проверяем файлы игры…',NaN,true)
  const clear=await unpack(new Blob([encrypted]))
  const patch=await new Response(clear.stream().pipeThrough(new DecompressionStream('gzip'))).json()
  if(loaded!==total)throw Error()
  progress(0,true)
  performance.mark('pinsk-package')
  const setupStarted=performance.now()
- const stage=v=>display(v,'Подготавливаем игру…',NaN)
+ const stage=v=>display(v,v<87?'Распаковываем улицу и модель…':'Готовим игровые материалы…',NaN,true)
  const game=await (async()=>{
   const source=new Uint8Array(await crypto.subtle.decrypt(
    {name:'AES-GCM',iv:packed.subarray(0,12)},secret,packed.subarray(12)))
@@ -151,7 +161,7 @@ async function start(){
  for(const [name,blob] of Object.entries(game.files))files[name]=URL.createObjectURL(blob)
  delete game.files
  window.takeFiles=()=>{delete window.takeFiles;return files}
- display(88,'Запускаем графику и готовим улицу…',NaN)
+ display(88,'Готовим ближайшие улицы и графику…',NaN,true)
  await new Promise(resolve=>setTimeout(resolve,100))
  const frame=document.createElement('iframe')
  let lastStage=performance.now(),highestStage=-1
@@ -179,7 +189,7 @@ async function start(){
   const elapsed=(now-setupStarted)/1000
   const setup=value/100
   const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
-  display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup))
+  display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup),value<100)
   if(value>=100){
    try{
     if(elapsed>=2&&elapsed<=120)localStorage.setItem(setupKey,String(elapsed))
@@ -212,5 +222,5 @@ async function start(){
  performance.mark('pinsk-frame')
  document.body.prepend(frame)
 }
-start().catch(()=>fail('Не удалось открыть игру. Проверьте, что ссылка скопирована целиком.'))
+start().catch(()=>fail('Не удалось подготовить игру. Попробуйте снова.'))
 </script></html>

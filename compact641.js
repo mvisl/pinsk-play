@@ -4,7 +4,7 @@ export async function compact641(page,stage){
  const parts=[],decoder=new TextDecoder('utf-8',{fatal:true})
  async function replace(at,expected,replacement){
   parts.push(await page.take(at),replacement)
-  if(decoder.decode(await page.take(at+expected.length))!==expected)throw Error('Unexpected layout')
+  if(decoder.decode(await page.take(at+new TextEncoder().encode(expected).length))!==expected)throw Error('Unexpected layout')
  }
  function decode(str){
   if(Uint8Array.fromBase64)return Uint8Array.fromBase64(str)
@@ -35,6 +35,7 @@ export async function compact641(page,stage){
   if(bytes.length!==size)throw Error('Incomplete rig')
   rig.push(new Blob([bytes]));pos+=len
   stage(81+Math.floor(5*(i+size)/total))
+  if(i>0&&(i/chunk)%8===0)await new Promise(resolve=>setTimeout(resolve,0))
  }
  if(pos!==end)throw Error('Incomplete model')
  const compressed=new Blob(rig)
@@ -61,6 +62,7 @@ export async function compact641(page,stage){
  if(decoder.decode(await page.take(finish))!=='}')throw Error('Incomplete table')
  stage(87)
  await replace(107883071,"const {scene:body,animations}=await new GLTFLoader().parseAsync(bytes.buffer,'');","const {scene:body,animations}=await new GLTFLoader().parseAsync(bytes.buffer,'');\n const seen=new Set();\n body.traverse(node=>{\n  if(!node.isMesh)return;\n  for(const m of [].concat(node.material))for(const t of Object.values(m)){\n   if(!t?.isTexture||seen.has(t.source))continue;\n   seen.add(t.source);\n   fitTexture(t,t===m.map?2048:1024);\n  }\n });")
+ await replace(107950229,"const T=","performance.mark('scene-start');\nwindow.pinskStage?.(3,'Готовим ближайшие улицы');\nconst T=")
  await replace(107950307,'new T.WebGLRenderer({antialias:true})','new T.WebGLRenderer({antialias:false})')
  await replace(107951140,"function texture(name){","function fitTexture(t,limit){\n const img=t.image;\n if(!img?.width||!img?.height||img.data)return;\n const scale=limit/Math.max(img.width,img.height);\n if(scale>=1)return;\n const small=document.createElement('canvas');\n small.width=Math.max(1,Math.round(img.width*scale));small.height=Math.max(1,Math.round(img.height*scale));\n const ctx=small.getContext('2d');\n if(!ctx)return;\n ctx.drawImage(img,0,0,small.width,small.height);\n t.image=small;t.needsUpdate=true;\n}\nfunction texture(name){")
  await replace(107951165,"const t=loading.load(window.pinskFiles?.[name]||'materials/'+name,()=>{","const t=loading.load(window.pinskFiles?.[name]||'materials/'+name,()=>{fitTexture(t,name==='sky.jpg'?2048:name.startsWith('pbr_')?512:1024);")
@@ -70,10 +72,17 @@ export async function compact641(page,stage){
  await replace(108311143,"if(detail)return linden(x,z,size,wellId);","if(detail&&!wellId&&Math.abs(x)>12)return vistaCrown(x,z,size);if(detail)return linden(x,z,size,wellId);")
  await replace(108495518,"const canopyMask=new T.WebGLRenderTarget(1024,3072,","const canopyMask=new T.WebGLRenderTarget(512,1536,")
  await replace(108513847,'sun.shadow.mapSize.set(3072,3072)','sun.shadow.mapSize.set(1024,1024)')
+ await replace(108515514,"function captureStreet(){\n if(probeReady || Object.values(textures).some(t=>!t.image))return;\n window.pinskStage?.(88,'\u041d\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u0435\u043c \u0441\u0432\u0435\u0442 \u0438 \u043e\u0442\u0440\u0430\u0436\u0435\u043d\u0438\u044f');\n prepareDaylight();\n probeReady=true;\n","function captureStreet(){\n if(probeReady || Object.values(textures).some(t=>!t.image))return;\n window.pinskStage?.(88,'\u041d\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u0435\u043c \u0441\u0432\u0435\u0442 \u0438 \u043e\u0442\u0440\u0430\u0436\u0435\u043d\u0438\u044f');\n prepareDaylight();\n probeReady=true;\n if(lowStartup){\n  junctionProbe.value=daylight.texture;\n  opalStreet.value=daylight.texture;\n  pane.envMap=daylight.texture;\n  queueStreetProbes();\n }else finishStreetProbes();\n}\nconst lowStartup=/Android/i.test(navigator.userAgent)&&(parent.navigator.deviceMemory??4)<=8;\nfunction queueStreetProbes(){\n const run=()=>{\n  if(!restoredGame||document.hidden||keys.size||mobileMove.x||mobileMove.y||Math.hypot(x-10,z+zone.door)>18){\n   setTimeout(run,1000);\n   return;\n  }\n  performance.mark('near-probes-start');\n  finishStreetProbes();\n  performance.mark('near-probes-end');\n  dirty=true;\n };\n setTimeout(run,1800);\n}\nfunction finishStreetProbes(){\n")
+ await replace(108519391,"function prepareDaylight(){","function prepareDaylight(){\n performance.mark('daylight-start');")
  await replace(108520803,"new T.WebGLCubeRenderTarget(768,","new T.WebGLCubeRenderTarget(256,")
+ await replace(108521170," scene.environment=scene.background=cubeTarget.texture"," scene.environment=scene.background=cubeTarget.texture;\n performance.mark('daylight-end');")
  await replace(108523862,"new T.WebGLRenderTarget(1,1,{samples:2,type:hdr","new T.WebGLRenderTarget(1,1,{samples:0,type:hdr")
  await replace(108549112,'r.setPixelRatio(Math.min(devicePixelRatio,1.5,2200/width))','r.setPixelRatio(Math.min(devicePixelRatio,1.25,1600/width))')
+ await replace(108560990,"window.pinskStage?.(62","performance.mark('scene-built');\nwindow.pinskStage?.(62")
  await replace(108561208,"Promise.resolve().then(()=>prepareRig?prepareRig():rigData)","new Promise(resolve=>setTimeout(resolve,80)).then(()=>prepareRig?prepareRig():rigData)")
+ await replace(108561268,"then(data=>loadWalker(data,","then(data=>(performance.mark('rig-inflated'),loadWalker(data,")
+ await replace(108561621," })).then(w=>{"," }))).then(w=>{\n  performance.mark('rig-ready');")
+ await replace(108597860,"function draw(){","function draw(){\n if(!performance.getEntriesByName('first-render').length)performance.mark('first-render');")
  await replace(108605735,"const saveKey='pinsk.save.v1'","const saveKey=new URLSearchParams(parent.location.search).get('family')==='2'?'pinsk.light.family2.v1':'pinsk.save.v1'")
  // v641 announces 100% before restoring the saved position. The bridge
  // waits for the restored view and checks for a blocking error instead.
