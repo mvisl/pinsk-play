@@ -61,7 +61,7 @@ export async function compact641(page,stage,safe=false){
  }`,"finishLightFrame();")
  change("restoredGame=true;","restoredGame=true;window.pinskSceneryAfter=performance.now()+30000;")
  change("else if(saved.seated&&walker)play.restoreSeat(saved.seatView);","else if(saved.seated)play.restoreSeat(saved.seatView);")
- change("if(probeReady || Object.values(textures).some(t=>!t.image))return;","if(window.pinskSafeGraphics||!restoredGame||performance.now()<(window.pinskSceneryAfter??Infinity)||probeReady||Object.values(textures).some(t=>!t.image))return;")
+ change("if(probeReady || Object.values(textures).some(t=>!t.image))return;","if(window.pinskSafeGraphics||window.pinskRestrictLighting||!restoredGame||performance.now()<(window.pinskSceneryAfter??Infinity)||probeReady||Object.values(textures).some(t=>!t.image))return;")
  change("const needsPlayer=!!(window.rigDataReady||window.rigData);","const needsPlayer=!window.pinskSafeGraphics&&!!(window.rigDataReady||window.rigData);")
  change(" new Promise(resolve=>setTimeout(resolve,80)).then(()=>prepareRig?prepareRig():rigData)",` const playerButton=document.createElement('button');
  playerButton.type='button';playerButton.textContent='Загрузить модель Игорька';
@@ -96,7 +96,7 @@ export async function compact641(page,stage,safe=false){
   finishLightFrame();
   dirty=false;return
  }`)
- change("r.shadowMap.enabled=true","window.pinskSafeGraphics||=!r.capabilities.isWebGL2;\nr.shadowMap.enabled=!window.pinskSafeGraphics")
+ change("r.shadowMap.enabled=true","window.pinskSafeGraphics||=!r.capabilities.isWebGL2;\nwindow.pinskRestrictLighting=(parent.navigator.deviceMemory??4)<=4||(parent.navigator.hardwareConcurrency??8)<=4;\nr.shadowMap.enabled=!window.pinskSafeGraphics")
  change("r.setPixelRatio(Math.min(devicePixelRatio,1.25,1600/width))","r.setPixelRatio(Math.min(devicePixelRatio,window.pinskSafeGraphics?.85:1.15,1600/width))")
 
  const splitScript=`(async function(){
