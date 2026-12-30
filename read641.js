@@ -66,7 +66,10 @@ export function readPatch(stream,patch,revision,size,outputSize){
    position+=count
   }
  }
- const chunks=apply()
+ return scanBytes(apply(),outputSize)
+}
+
+function scanBytes(chunks,outputSize){
  let available=new Uint8Array(),cursor=0
  async function take(to){
   if(!Number.isSafeInteger(to)||to<cursor||to>outputSize)throw Error('Invalid read')
@@ -91,4 +94,40 @@ export function readPatch(stream,patch,revision,size,outputSize){
   return tail
  }
  return {take,finish}
+}
+
+// The authenticated core omits only the complete archive of avatar scripts.
+export function readCore641(stream){
+ const start=9438101,end=73095321,original=108630307;
+ const reader=stream.getReader()
+ async function* chunks(){
+  let complete=false
+  try{
+   for(;;){
+    const {done,value}=await reader.read()
+    if(done){complete=true;return}
+    if(value.length)yield value
+   }
+  }finally{
+   if(!complete)await reader.cancel().catch(()=>{})
+   reader.releaseLock()
+  }
+ }
+ const page=scanBytes(chunks(),original-(end-start))
+ let position=0,skipped=false
+ return {
+  async take(to){
+   if(to<position||to>original||(!skipped&&to>start))throw Error('Invalid core read')
+   const value=await page.take(to-(skipped?end-start:0))
+   position=to;return value
+  },
+  skipRig(from,to){
+   if(skipped||position!==start||from!==start||to!==end)throw Error('Unexpected core section')
+   skipped=true;position=end
+  },
+  finish(){
+   if(!skipped)throw Error('Core section not skipped')
+   return page.finish()
+  }
+ }
 }

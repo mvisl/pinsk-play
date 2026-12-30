@@ -1,5 +1,5 @@
 // Apply the release-specific split only after the original package has been authenticated.
-import {compact641 as original} from './street-base641.js?startup=4'
+import {compact641 as original} from './street-base641.js?startup=5'
 export async function compact641(page,stage,safe=false){
  const result=await original(page,stage)
  const lowAndroid=/Android/i.test(navigator.userAgent)
@@ -126,6 +126,12 @@ export async function compact641(page,stage,safe=false){
  drained=true;queued.length=0;window.pinskBootComplete=true;dirty=true
  window.pinskStage?.(90,'Рисуем первый кадр улицы')
  })().catch(e=>{document.getElementById('err').textContent=String(e)})`
- result.html=new Blob([html.slice(0,start),splitScript,html.slice(end)],{type:'text/html;charset=utf-8'})
+ let prefix=html.slice(0,start)
+ if(page.skipRig){
+  const inline='const stream=new Blob([compressed]).stream()'
+  if(!prefix.includes(inline))throw Error('Unexpected avatar loader')
+  prefix=prefix.replace(inline,"const archive=typeof compressed==='function'?await compressed():compressed;\n   const stream=new Blob([archive]).stream()")
+ }
+ result.html=new Blob([prefix,splitScript,html.slice(end)],{type:'text/html;charset=utf-8'})
  return result
 }

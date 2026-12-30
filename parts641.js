@@ -19,6 +19,11 @@ export const parts=hashes.map((hash,i)=>{
   path:'./v'+release.version+'/part'+index+'.bin?v='+release.revision}
 })
 
+export const street641={length:31239337,hash:'421f317fd6509ac540989d386616e43fb24e15b118ecc70554b384a216c218c2',
+ key:'street-light-'+delta.revision,path:'./v641/street-light.bin?v=421f317fd6509ac5'}
+export const avatar641={length:47740036,hash:'28c9d52f7ad986c1fa68d3c988fcd6ec69f8d45085454653701e6a54f4a860eb',
+ key:'avatar-light-'+delta.revision,path:'./v641/avatar-light.bin?v=28c9d52f7ad986c1'}
+
 async function valid(bytes,hash){
  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
  return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('')===hash
@@ -91,16 +96,16 @@ export function openParts(){
     const db=request.result
     if(expired){db.close();return}
     db.onversionchange=()=>db.close()
-    function access(key,value){
+    function access(key,value,keysOnly=false){
      return new Promise((done,fail)=>{
       const tx=db.transaction('parts',value?'readwrite':'readonly')
       const store=tx.objectStore('parts')
-      const op=value?store.put(value,key):store.get(key)
+      const op=value?store.put(value,key):keysOnly?store.getKey(key):store.get(key)
       tx.oncomplete=()=>done(op.result)
       tx.onabort=tx.onerror=()=>fail(Error('Storage'))
      })
     }
-    resolve({get:key=>access(key),put:access,close:()=>db.close()})
+    resolve({get:key=>access(key),has:async key=>(await access(key,null,true))!==undefined,put:access,close:()=>db.close()})
    }
   }catch{resolve(null)}
  })
@@ -132,17 +137,26 @@ export async function readModel(id,path,secret,request=fetch,storage=openParts){
 
 // A model request can arrive while the previous model is still decrypting.
 // Keep a single binary buffer in flight. Independent audio requests stay live.
-export function makeLazy(pathFor,secret,unpack,read=readModel){
+export function makeLazy(pathFor,secret,unpack,read=readModel,waitForModel=()=>{}){
  const lazy=new Map()
- let queue=Promise.resolve()
+ let queue=Promise.resolve(),optionalQueue=Promise.resolve()
  return (id,type)=>{
   if(!/^\d+$/.test(id))return Promise.reject(Error('Invalid asset'))
   if(!lazy.has(id)){
    const path=pathFor(id)
    let data
    if(models.has(id)){
-    data=queue.then(()=>read(id,path,secret))
-    queue=data.then(()=>{},()=>{})
+    const load=()=>{
+     const job=queue.then(()=>read(id,path,secret))
+     queue=job.then(()=>{},()=>{})
+     return job
+    }
+    const pause=waitForModel(id)
+    if(pause){
+     data=optionalQueue.then(()=>pause).then(load)
+      .then(async value=>{await waitForModel(id);return value})
+     optionalQueue=data.then(()=>{},()=>{})
+    }else data=load()
    }else{
     data=fetch(path).then(r=>{
      if(!r.ok)throw Error('Resource missing')

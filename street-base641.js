@@ -24,22 +24,27 @@ export async function compact641(page,stage){
  await replace(7887851,"const map=loading.load(url,()=>{URL.revokeObjectURL(url);","const map=loading.load(url,()=>{URL.revokeObjectURL(url);fitTexture(map,index===0?1024:512);")
  const begin=9438101,end=73095321,total=47740008,chunk=1048576
  parts.push(await page.take(begin),'<script>window.rigData=parent.takeRig()</script>')
- let pos=begin
- const rig=[]
- for(let i=0;i<total;i+=chunk){
-  const prefix="<script>pinskChunk("+i+",'",suffix="',"+total+");document.currentScript.remove()</script>\n"
-  const size=Math.min(total-i,chunk),len=prefix.length+4*Math.ceil(size/3)+suffix.length
-  const script=decoder.decode(await page.take(pos+len))
-  if(!script.startsWith(prefix)||!script.endsWith(suffix))throw Error('Unexpected rig block')
-  const bytes=decode(script.slice(prefix.length,-suffix.length))
-  if(bytes.length!==size)throw Error('Incomplete rig')
-  rig.push(new Blob([bytes]));pos+=len
-  stage(81+Math.floor(5*(i+size)/total))
-  if(i>0&&(i/chunk)%8===0)await new Promise(resolve=>setTimeout(resolve,0))
+ let compressed
+ if(page.skipRig){
+  page.skipRig(begin,end)
+ }else{
+  let pos=begin
+  const rig=[]
+  for(let i=0;i<total;i+=chunk){
+   const prefix="<script>pinskChunk("+i+",'",suffix="',"+total+");document.currentScript.remove()</script>\n"
+   const size=Math.min(total-i,chunk),len=prefix.length+4*Math.ceil(size/3)+suffix.length
+   const script=decoder.decode(await page.take(pos+len))
+   if(!script.startsWith(prefix)||!script.endsWith(suffix))throw Error('Unexpected rig block')
+   const bytes=decode(script.slice(prefix.length,-suffix.length))
+   if(bytes.length!==size)throw Error('Incomplete rig')
+   rig.push(new Blob([bytes]));pos+=len
+   stage(81+Math.floor(5*(i+size)/total))
+   if(i>0&&(i/chunk)%8===0)await new Promise(resolve=>setTimeout(resolve,0))
+  }
+  if(pos!==end)throw Error('Incomplete model')
+  compressed=new Blob(rig)
+  rig.length=0
  }
- if(pos!==end)throw Error('Incomplete model')
- const compressed=new Blob(rig)
- rig.length=0
 
  // Incremental split at complete JSON values. Single files are bounded by
  // the largest shipped texture. Keep object URLs alive for return trips.
