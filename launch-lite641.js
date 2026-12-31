@@ -1,7 +1,7 @@
 import { watchUpdates } from './updates.js?base-cache=2'
 import {read641,readCore641} from './read641.js?startup=57'
-import {compact641} from './compact641.js?startup=69'
-import {base,delta,download641,openParts,makeLazy,parts,readPart,street641,classicStreet641,avatar641,readAvatar641,street60,street57,dialogue57} from './parts641.js?startup=69'
+import {compact641} from './compact641.js?startup=70'
+import {base,delta,download641,openParts,makeLazy,parts,readPart,street641,classicStreet641,avatar641,readAvatar641,street60,street57,dialogue57} from './parts641.js?startup=70'
 const release=delta.version
 const android=/Android/i.test(navigator.userAgent)
 const lowDesktop=!android&&((navigator.deviceMemory??Infinity)<=4||navigator.hardwareConcurrency<=4)
@@ -252,12 +252,21 @@ async function start(){
  window.takeFiles=()=>{delete window.takeFiles;return files}
  display(88,'Готовим ближайшие улицы и графику…',NaN,true)
  await new Promise(resolve=>setTimeout(resolve,100))
+ // A renderer killed by the OS cannot fire timers. Detect an interrupted
+ // scene build on the next launch in this tab without changing player saves.
+ try{sessionStorage.setItem(safeKey+'-building',String(Date.now()))}catch{}
  const frame=document.createElement('iframe')
  let lastStage=performance.now(),highestStage=-1
  const monitor=setInterval(()=>{
   try{
    const msg=frame.contentDocument?.getElementById('err')?.textContent
-   if(msg||performance.now()-lastStage>55000){
+   if(document.hidden){lastStage=performance.now();return}
+   const stalled=performance.now()-lastStage
+   if(stalled>8000){
+    el('retry').hidden=false
+    el('retry').onclick=()=>{if(!retrySafe())location.reload()}
+   }
+   if(msg||stalled>(safe?40000:20000)){
     clearInterval(monitor)
     frame.remove()
     if(retrySafe())return
@@ -303,11 +312,12 @@ async function start(){
   const elapsed=(now-setupStarted)/1000
   const setup=value/100
   const estimate=setup>.15?Math.max(startupSeconds,elapsed/setup):startupSeconds
-  display(Math.min(100,88+Math.floor(.12*value)),label,estimate*(1-setup),value<100)
+  display(Math.min(100,88+Math.floor(.12*value)),label,compactDevice||safe?NaN:estimate*(1-setup),value<100)
   if(value>=100){
    try{
     if(elapsed>=2&&elapsed<=120)localStorage.setItem(setupKey,String(elapsed))
    }catch{}
+   try{sessionStorage.removeItem(safeKey+'-building')}catch{}
    performance.mark('pinsk-control')
    optionalAfter=now+4000
    clearInterval(monitor)
@@ -316,6 +326,7 @@ async function start(){
     try{return frame.contentWindow.pinskSaveForUpdate?.()===true}
     catch{return false}
    })
+   el('retry').hidden=true
    frame.contentWindow.focus()
   }
  }
@@ -330,7 +341,7 @@ async function start(){
  },configurable:true})
  Object.defineProperty(window,'pinskStage',{set(fn){
   Object.defineProperty(window,'pinskStage',{value:(value,label)=>{
-   fn(value,label);if(value<100)parent.pinskLoadingStage(value,label)
+   fn(value,label);if(!${compactDevice||safe}&&value<100)parent.pinskLoadingStage(value,label)
   },writable:true,configurable:true})
  },configurable:true});
  window.pinskLazy=(id,type)=>parent.pinskLazy(id,type);
@@ -350,6 +361,9 @@ async function start(){
 export function startLight641({rootProfile:root=false}={}){
  rootProfile=root
  safeKey=root?'pinsk-root-safe641':'pinsk-light-safe641'
- try{safe=sessionStorage.getItem(safeKey)==='1'}catch{}
+ try{
+  const interrupted=Number(sessionStorage.getItem(safeKey+'-building'))
+  safe=sessionStorage.getItem(safeKey)==='1'||Date.now()-interrupted<180000
+ }catch{}
  return start().catch(()=>fail('Не удалось подготовить игру. Попробуйте снова.'))
 }

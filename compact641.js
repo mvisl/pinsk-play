@@ -57,6 +57,11 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
   updateRenderBudget(t,t-last);
   updatePlayerLevel(t,t-last);`)
 
+ // Resize on decode, before the GPU can see the source image. Only the
+ // notifications wait for the declarations in later street batches.
+ change("()=>{fitTexture(t,name==='sky.jpg'?2048:name.startsWith('pbr_')?512:1024);","()=>{")
+ change("if(Object.values(textures).every(m=>m.image))draw();","")
+ change("t.anisotropy=Math.min(12,r.capabilities.getMaxAnisotropy())","t.anisotropy=Math.min(window.pinskRestrictLighting?2:12,r.capabilities.getMaxAnisotropy())")
  change("function draw(){",`function drawSafeStreet(){
   // Reuse mapped geometry and textures with stock WebGL1 shaders.
   const materials=window.pinskSafeMaterials??=new WeakMap(),swapped=[];
@@ -109,6 +114,7 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  function finishLightFrame(){
   if(loadDone||!window.pinskBootComplete)return;
   if(r.getContext().isContextLost())throw Error('WebGL context lost');
+  parent.pinskLoadingStage(96,'Восстанавливаем позицию');
   loadDone=true;id('load').classList.add('ready');queueMicrotask(restoreOnStart)
  }
  function draw(){
@@ -401,6 +407,16 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  }`)
  change("wet.strength.value=0;captureStreet();",`wet.strength.value=0;captureStreet();
  if(window.pinskSafeGraphics||!probeReady){
+  const far=cam.far;
+  const limited=window.pinskRestrictLighting||window.pinskSafeGraphics;
+  if(limited){
+   if(!window.pinskViewStart)window.pinskViewStart=performance.now();
+   const age=performance.now()-window.pinskViewStart;
+   const range=age<900?65:age<1800?110:age<2800?170:far;
+   cam.far=Math.min(far,range);cam.updateProjectionMatrix();
+   if(range<far&&!window.pinskRangeTimer)window.pinskRangeTimer=setTimeout(()=>{window.pinskRangeTimer=0;dirty=true},950)
+  }
+  try{
   if(!window.pinskSafeGraphics){
    const shadows=r.shadowMap.enabled;
    const eyeView=walker&&!orbit;
@@ -423,6 +439,7 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
     r.shadowMap.enabled=shadows
    }
   }else drawSafeStreet()
+  }finally{if(limited){cam.far=far;cam.updateProjectionMatrix()}}
   finishLightFrame();
   dirty=false;return
  }`)
@@ -662,6 +679,16 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  postMessage({kind:'statue',attributes,index,groups:g.groups},[index.buffer,...attributes.map(([,a])=>a.buffer)]);
  })()`
  const splitScript=`(async function(){
+ // Periodically yield at normal priority so input, image decode and the parent
+ // watchdog can also run on browsers prioritising scheduler continuations.
+ const bootStart=performance.now();
+ let lastBreak=bootStart;
+ function giveWay(){
+  if(globalThis.scheduler?.yield&&performance.now()-lastBreak<40)return scheduler.yield();
+  lastBreak=performance.now();
+  return new Promise(resolve=>setTimeout(resolve,0));
+ }
+ const report=(n,text)=>parent.pinskLoadingStage(n,text);
  const prototype=THREE.TextureLoader.prototype,load=prototype.load,queued=[]
  let drained=false
  const run=callback=>{try{callback()}catch(e){document.getElementById('err').textContent=String(e)}}
@@ -670,7 +697,14 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
   if(drained)run(callback);else queued.push(callback)
  }
  prototype.load=function(url,onLoad,onProgress,onError){
-  return load.call(this,url,pending(onLoad),onProgress,pending(onError))
+  const notify=pending(onLoad)
+  return load.call(this,url,function(texture){
+   if(typeof textures!=='undefined'){
+    const name=Object.keys(textures).find(key=>textures[key]===texture)
+    if(name)fitTexture(texture,name==='sky.jpg'?2048:name.startsWith('pbr_')?512:1024)
+   }
+   notify?.call(this,texture)
+  },onProgress,pending(onError))
  };
  try {
  let cafeReady=null;
@@ -722,13 +756,13 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
      const start=performance.now(),done=resume();
      performance.measure('pinsk-qa-facade-slice',{start,end:performance.now()});
      if(done)break;
-     window.pinskStage?.(44,'Готовим интерьер кафе');
-     await new Promise(resolve=>setTimeout(resolve,0));
+     report(36,'Готовим интерьер кафе');
+     await giveWay();
     }
    }finally{delete window.pinskCafeBakes;delete window.pinskCafeLight}
    performance.measure('pinsk-qa-building-'+row[0],{start:rowStart,end:performance.now()});
-   window.pinskStage?.(42+Math.floor((i+1)/rows.length*4),'Строим фасады · '+(i+1)+' из '+rows.length);
-   if(i+1<rows.length)await new Promise(resolve=>setTimeout(resolve,0));
+   report(36,'Строим фасады · '+(i+1)+' из '+rows.length);
+   if(i+1<rows.length)await giveWay();
   }
  }
  async function streetProps(){
@@ -737,9 +771,9 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
    performance.mark('pinsk-qa-street-prop-start');
    prepareStreetProp(prop);
    performance.measure('pinsk-qa-street-prop','pinsk-qa-street-prop-start');
-   if(performance.now()-start<12)continue;
+   if(performance.now()-start<8)continue;
    performance.measure('pinsk-qa-props-slice',{start,end:performance.now()});
-   await new Promise(resolve=>setTimeout(resolve,0));
+   await giveWay();
    start=performance.now();
   }
   performance.measure('pinsk-qa-props-slice',{start,end:performance.now()});
@@ -747,19 +781,24 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  async function streetInstances(){
   let started=performance.now();
   for(const _ of prepareStreetInstances()){
-   if(performance.now()-started<12)continue;
+   if(performance.now()-started<8)continue;
    performance.measure('pinsk-qa-instance-slice',{start:started,end:performance.now()});
-   await new Promise(resolve=>setTimeout(resolve,0));
+   await giveWay();
    started=performance.now();
   }
   performance.measure('pinsk-qa-instance-slice',{start:started,end:performance.now()});
  }
  async function streetGarden(axis){
   let started=performance.now();
+  if(window.pinskSafeGraphics&&performance.now()-bootStart>12000){
+   for(const leaf of gardenLeaves)leaf.light=.68;
+   performance.mark('pinsk-garden-budget');
+   return
+  }
   for(const _ of gardenLightSlices(gardenLeaves,axis)){
-   if(performance.now()-started<12)continue;
+   if(performance.now()-started<8)continue;
    performance.measure('pinsk-qa-garden-slice',{start:started,end:performance.now()});
-   await new Promise(resolve=>setTimeout(resolve,0));
+   await giveWay();
    started=performance.now();
   }
   performance.measure('pinsk-qa-garden-slice',{start:started,end:performance.now()});
@@ -767,9 +806,9 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  async function streetMirrors(){
   let started=performance.now();
   for(const _ of prepareMirrorBounds()){
-   if(performance.now()-started<12)continue;
+   if(performance.now()-started<8)continue;
    performance.measure('pinsk-qa-mirror-slice',{start:started,end:performance.now()});
-   await new Promise(resolve=>setTimeout(resolve,0));
+   await giveWay();
    started=performance.now();
   }
   performance.measure('pinsk-qa-mirror-slice',{start:started,end:performance.now()});
@@ -782,14 +821,15 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
    performance.mark('pinsk-qa-statue-wait-end');
   }
   const started=performance.now()
+  const step=10+Math.floor(72*i/parts.length);
   const segments=parts[i].split(/(\\/\\* pinsk-street-(?:facades|props|instances|mirrors|garden-sky|garden-sun) \\*\\/)/);
   for(const segment of segments){
    if(segment==='/* pinsk-street-facades */')await streetFacades();
-   else if(segment==='/* pinsk-street-props */')await streetProps();
-   else if(segment==='/* pinsk-street-instances */')await streetInstances();
-   else if(segment==='/* pinsk-street-mirrors */')await streetMirrors();
-   else if(segment==='/* pinsk-street-garden-sky */')await streetGarden(new T.Vector3(0,1,0));
-   else if(segment==='/* pinsk-street-garden-sun */')await streetGarden(solarAxis);
+   else if(segment==='/* pinsk-street-props */'){report(step,'Ставим фонари и скамейки');await streetProps()}
+   else if(segment==='/* pinsk-street-instances */'){report(step,'Объединяем объекты улицы');await streetInstances()}
+   else if(segment==='/* pinsk-street-mirrors */'){report(step,'Готовим отражения');await streetMirrors()}
+   else if(segment==='/* pinsk-street-garden-sky */'){report(step,'Готовим освещение деревьев');await streetGarden(new T.Vector3(0,1,0))}
+   else if(segment==='/* pinsk-street-garden-sun */'){report(step,'Готовим освещение деревьев');await streetGarden(solarAxis)}
    else if(segment){
     const start=performance.now();
     install(segment);
@@ -797,15 +837,24 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
    }
   }
   performance.measure('pinsk-qa-chunk-'+i,{start:started,end:performance.now()})
-  if(i%5===0)window.pinskStage?.(20+Math.floor(i*40/parts.length),'Собираем ближайшие улицы')
-  await new Promise(resolve=>setTimeout(resolve,0))
+  report(10+Math.floor(72*(i+1)/parts.length),'Собираем ближайшие улицы · '+(i+1)+' из '+parts.length)
+  await giveWay()
  }
  }finally{prototype.load=load}
+ // TextureLoader populates images before notifications. Don't gate input on callbacks.
+ report(86,'Рисуем первый кадр улицы')
+ window.pinskBootComplete=true;dirty=true
+ await giveWay()
+ if(!loadDone)draw()
  const assetsStarted=performance.now()
- for(const callback of queued){run(callback);await new Promise(resolve=>setTimeout(resolve,0))}
+ let slice=performance.now()
+ for(const callback of queued){
+  run(callback)
+  if(performance.now()-slice>=6){await giveWay();slice=performance.now()}
+ }
  performance.measure('pinsk-qa-texture-callbacks',{start:assetsStarted,end:performance.now()})
- drained=true;queued.length=0;window.pinskBootComplete=true;dirty=true
- window.pinskStage?.(90,'Рисуем первый кадр улицы')
+ drained=true;queued.length=0;dirty=true
+
  })().catch(e=>{document.getElementById('err').textContent=String(e)})`
  let prefix=html.slice(0,start)
  const dialogueLoad="   const url=window.pinskFiles?.['voice:'+key]||'voices/'+key+'.mp3';\n   clips.set(key,fetch(url).then(res=>{";

@@ -113,8 +113,9 @@ export function openParts(){
       const tx=db.transaction('parts',value?'readwrite':'readonly')
       const store=tx.objectStore('parts')
       const op=value?store.put(value,key):keysOnly?store.getKey(key):store.get(key)
-      tx.oncomplete=()=>done(op.result)
-      tx.onabort=tx.onerror=()=>fail(Error('Storage'))
+      const deadline=setTimeout(()=>{try{tx.abort()}catch{};fail(Error('Storage timeout'))},3500)
+      tx.oncomplete=()=>{clearTimeout(deadline);done(op.result)}
+      tx.onabort=tx.onerror=()=>{clearTimeout(deadline);fail(Error('Storage'))}
      })
     }
     resolve({get:key=>access(key),has:async key=>(await access(key,null,true))!==undefined,put:access,close:()=>db.close()})
@@ -142,7 +143,7 @@ export async function readModel(id,path,secret,request=fetch,storage=openParts){
  const bytes=new Uint8Array(length)
  const cache=await storage()
  try{
-  await readPart({length,hash,key:'model-'+hash,path},bytes,cache,(_,url)=>request(url),()=>{})
+  await readPart({length,hash,key:'model-'+hash,path},bytes,cache,(_,url)=>request(url,{signal:AbortSignal.timeout(45000)}),()=>{})
  }finally{cache?.close()}
  return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},secret,bytes.subarray(12))
 }
@@ -170,7 +171,7 @@ export function makeLazy(pathFor,secret,unpack,read=readModel,waitForModel=()=>{
      optionalQueue=data.then(()=>{},()=>{})
     }else data=load()
    }else{
-    data=fetch(path).then(r=>{
+    data=fetch(path,{signal:AbortSignal.timeout(45000)}).then(r=>{
      if(!r.ok)throw Error('Resource missing')
      return r.blob()
     }).then(unpack)

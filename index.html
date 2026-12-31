@@ -205,6 +205,17 @@ const compactEntry=/^#[A-Za-z0-9_-]{22}$/.test(location.hash)&&
  (/Android/i.test(navigator.userAgent)||(navigator.deviceMemory??Infinity)<=4||navigator.hardwareConcurrency<=4)
 const startup=()=>start().catch(()=>status.textContent='Не удалось загрузить игру. Проверьте полную ссылку и обновите страницу.')
 if(compactEntry){
- import('./launch-lite641.js?startup=69').then(({startLight641})=>startLight641({rootProfile:true}),startup)
+ const retry=document.getElementById('retry')
+ const recover=()=>{
+  document.getElementById('phase').textContent='Не удалось открыть загрузчик. Проверьте соединение.'
+  retry.hidden=false
+  retry.onclick=()=>location.reload()
+ }
+ const timeout=setTimeout(recover,15000)
+ import('./launch-lite641.js?startup=70').then(({startLight641})=>{
+  clearTimeout(timeout)
+  retry.hidden=true
+  startLight641({rootProfile:true})
+ },()=>{clearTimeout(timeout);recover()})
 }else startup()
 </script></html>
