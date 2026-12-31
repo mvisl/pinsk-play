@@ -23,11 +23,21 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
   "const saveKey=!window.pinskRootProfile&&new URLSearchParams(parent.location.search).get('family')==='2'")
  change("function frame(t){",`
  var renderScales=[1,.85,.70,.55];
- let renderLevel=0,renderSamples=[],renderSampleStart=0,renderCooldown=0;
+ let renderLevel=window.pinskRestrictLighting||window.pinskSafeGraphics?
+  ((parent.navigator.deviceMemory??4)<=2?2:1):0;
+ let renderSamples=[],renderSampleStart=0,renderCooldown=0;
  let slowWindows=0,fastWindows=0;
  function updateRenderBudget(t,elapsed){
   const active=restoredGame&&!document.hidden&&!pauseGame.open&&!mapPanel.open&&
    (keys.size||mobileMove.x||mobileMove.y||mobileLook.x||mobileLook.y||strideVelocity.lengthSq()||play.drive?.speed);
+  // Avoid reallocating while the player makes short pauses between swipes.
+  if(active||!restoredGame||document.hidden||pauseGame.open||mapPanel.open){
+   window.pinskIdleStart=t;
+   if(window.pinskStill){window.pinskStill=false;size()}
+  }else if(!window.pinskStill&&t-(window.pinskIdleStart??=t)>1600&&renderLevel<3&&
+           !window.pinskSafeGraphics&&innerWidth*innerHeight<=520000){
+   window.pinskStill=true;size()
+  }
   if(!active||t<renderCooldown||elapsed>5000){
    renderSamples.length=0;renderSampleStart=0;slowWindows=fastWindows=0;
    return
@@ -42,8 +52,8 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
   slowWindows=median>31||p90>50?slowWindows+1:0;
   fastWindows=median<20&&p90<24?fastWindows+1:0;
   renderSamples=[];renderSampleStart=t;
-  const next=slowWindows>=2?Math.min(renderScales.length-1,renderLevel+1):
-   fastWindows>=5?Math.max(0,renderLevel-1):renderLevel;
+  const next=(slowWindows>=2||median>55)?Math.min(renderScales.length-1,renderLevel+1):
+   fastWindows>=3?Math.max(0,renderLevel-1):renderLevel;
   if(next===renderLevel)return;
   renderLevel=next;renderCooldown=t+2200;slowWindows=fastWindows=0;
   size();
@@ -61,7 +71,7 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  // notifications wait for the declarations in later street batches.
  change("()=>{fitTexture(t,name==='sky.jpg'?2048:name.startsWith('pbr_')?512:1024);","()=>{")
  change("if(Object.values(textures).every(m=>m.image))draw();","")
- change("t.anisotropy=Math.min(12,r.capabilities.getMaxAnisotropy())","t.anisotropy=Math.min(window.pinskRestrictLighting?2:12,r.capabilities.getMaxAnisotropy())")
+ change("t.anisotropy=Math.min(12,r.capabilities.getMaxAnisotropy())","t.anisotropy=Math.min(window.pinskRestrictLighting?4:12,r.capabilities.getMaxAnisotropy())")
  change("function draw(){",`function drawSafeStreet(){
   // Reuse mapped geometry and textures with stock WebGL1 shaders.
   const materials=window.pinskSafeMaterials??=new WeakMap(),swapped=[];
@@ -114,6 +124,7 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  function finishLightFrame(){
   if(loadDone||!window.pinskBootComplete)return;
   if(r.getContext().isContextLost())throw Error('WebGL context lost');
+  performance.mark('pinsk-first-drawn');
   parent.pinskLoadingStage(96,'Восстанавливаем позицию');
   loadDone=true;id('load').classList.add('ready');queueMicrotask(restoreOnStart)
  }
@@ -289,7 +300,12 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
    performance.mark('pinsk-qa-reflection-'+pinskLightingFrames+'-end');
   }`)
  change("for(const crown of playerCrowns)crown.update(cam);",`
- const crownDetail=window.pinskSafeGraphics?0:renderLevel>=2?.55:1;
+ const constrained=window.pinskRestrictLighting||window.pinskSafeGraphics;
+ const starting=constrained&&(!window.pinskInteractiveAt||performance.now()-window.pinskInteractiveAt<1200);
+ const crownDetail=window.pinskSafeGraphics||starting?0:renderLevel>=2?.38:renderLevel===1?.72:1;
+ if(constrained){
+  for(const bed of gardenLevels)bed.levels[1].distance=starting?4:renderLevel>=2?6:renderLevel===1?9:13;
+ }
  for(const crown of playerCrowns){
   const middle=crown.levels[1];
   const normalDistance=crown.userData.normalDetailDistance??=middle.distance;
@@ -407,14 +423,34 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  }`)
  change("wet.strength.value=0;captureStreet();",`wet.strength.value=0;captureStreet();
  if(window.pinskSafeGraphics||!probeReady){
-  const far=cam.far;
-  const limited=window.pinskRestrictLighting||window.pinskSafeGraphics;
-  if(limited){
-   if(!window.pinskViewStart)window.pinskViewStart=performance.now();
-   const age=performance.now()-window.pinskViewStart;
-   const range=age<900?65:age<1800?110:age<2800?170:far;
-   cam.far=Math.min(far,range);cam.updateProjectionMatrix();
-   if(range<far&&!window.pinskRangeTimer)window.pinskRangeTimer=setTimeout(()=>{window.pinskRangeTimer=0;dirty=true},950)
+  // Keep the skyline. Only subpixel and small static detail is phased in.
+  if(constrained&&restoredGame&&!window.pinskInteractiveAt){
+   window.pinskInteractiveAt=performance.now();
+   for(const delay of [1250,2450,3650])setTimeout(()=>{dirty=true},delay)
+  }
+  const hiddenSmall=[];
+  if(constrained&&window.pinskSmallStatics){
+   const px=r.domElement.height*cam.projectionMatrix.elements[5];
+   const age=performance.now()-(window.pinskInteractiveAt??performance.now());
+   const basePixels=renderLevel>=2?5:renderLevel?3:1;
+   const threshold=Math.max(basePixels,age<1200?9:age<2400?6:age<3600?4:0)/px;
+   for(const item of window.pinskSmallStatics){
+    if(item.o.visible&&item.radius*item.radius<cam.position.distanceToSquared(item.center)*threshold*threshold){
+     item.o.visible=false;hiddenSmall.push(item.o)
+    }
+   }
+  }
+  const reduced=[];
+  if(window.pinskRestrictLighting&&!window.pinskSafeGraphics&&(starting||renderLevel)){
+   for(const item of reflectionMeshes){
+    const {mesh,original,proxy}=item;
+    if(mesh.geometry!==original||original.attributes.color&&!proxy.attributes.color)continue;
+    if(!original.attributes.uv||proxy.attributes.uv){
+     if(!starting&&renderLevel<2&&mesh.boundingSphere&&
+        mesh.boundingSphere.center.distanceToSquared(cam.position)<100)continue;
+     mesh.geometry=proxy;reduced.push(item)
+    }
+   }
   }
   try{
   if(!window.pinskSafeGraphics){
@@ -439,15 +475,28 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
     r.shadowMap.enabled=shadows
    }
   }else drawSafeStreet()
-  }finally{if(limited){cam.far=far;cam.updateProjectionMatrix()}}
+  }finally{
+   for(const item of reduced)item.mesh.geometry=item.original;
+   for(const o of hiddenSmall)o.visible=true;
+  }
   finishLightFrame();
   dirty=false;return
  }`)
  change("r.shadowMap.enabled=true","const graphicsContext=r.getContext(),rendererInfo=graphicsContext.getExtension('WEBGL_debug_renderer_info');\nconst softwareRenderer=rendererInfo&&/SwiftShader|llvmpipe|softpipe|Software Rasterizer|Microsoft Basic Render Driver/i.test(graphicsContext.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL));\nwindow.pinskSafeGraphics||=!r.capabilities.isWebGL2||softwareRenderer===true;\nwindow.pinskRestrictLighting=(parent.navigator.deviceMemory??4)<=4||(parent.navigator.hardwareConcurrency??8)<=4;\nr.shadowMap.enabled=!window.pinskSafeGraphics")
  change("r.setPixelRatio(Math.min(devicePixelRatio,1.25,1600/width))",`
- const scale=typeof renderScales==='undefined'?1:renderScales[renderLevel];
- const pixelBudget=Math.sqrt(1600*900/Math.max(1,width*height));
- r.setPixelRatio(Math.min(devicePixelRatio,window.pinskSafeGraphics?.85:1.15,1600/width,pixelBudget)*scale)`)
+ const weak=window.pinskRestrictLighting||window.pinskSafeGraphics;
+ // size() also runs before the animation loop is installed.
+ const initial=weak?((parent.navigator.deviceMemory??4)<=2?2:1):0;
+ const level=typeof renderScales==='undefined'?initial:renderLevel;
+ // Detail distance and pixel density have separate budgets. For phones,
+ // retain at least one sample per CSS pixel and supersample small views.
+ const pixels=Math.max(1,width*height);
+ const budget=Math.sqrt((weak?1280*800:1600*900)/pixels);
+ const target=weak?[1.85,1.5,1.2,1][level]:
+  Math.max(1,Math.min(Math.max(1.5,devicePixelRatio),1.8)*[1,.9,.78,.65][level]);
+ const sharp=window.pinskStill&&pixels<=520000&&!window.pinskSafeGraphics;
+ const ratio=Math.min(sharp?2:target,sharp?Math.sqrt(1200000/pixels):budget,1920/width,1920/height);
+ r.setPixelRatio(ratio)`)
 
  const mirrorStart=source.indexOf('for(const m of mirrors)m.behind=[];');
  const mirrorEnd=source.indexOf('const traffic=crossStreetTraffic();',mirrorStart);
@@ -458,8 +507,17 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  if(!scanBody)throw Error('Unexpected street reflection scan');
  change(mirrorScan,`function* prepareMirrorBounds(){
   const objects=[];
+  // Weak profiles never capture mirrors. Reuse the static classification
+  // for tiny-detail culling, excluding doors, actors and LOD children.
   scene.traverse(o=>{if(o.isMesh&&!o.parent?.isLOD)objects.push(o)});
-  function add(o){${scanBody}}
+  function add(o){${scanBody.replace('for(const m of mirrors){',`if(window.pinskRestrictLighting||window.pinskSafeGraphics){
+   const radius=bounds.getSize(new T.Vector3()).length()*.5;
+   if(radius>0&&radius<5&&o.visible&&!o.children.length){
+    (window.pinskSmallStatics??=[]).push({o,radius,center:bounds.getCenter(new T.Vector3())});
+   }
+   return
+  }
+  for(const m of mirrors){`)}}
   for(let i=0;i<objects.length;i++){
    add(objects[i]);
    if((i+1)%32===0)yield;
@@ -850,6 +908,17 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  }
  }finally{prototype.load=load}
  // TextureLoader populates images before notifications. Don't gate input on callbacks.
+ // Use the validated walking camera for the first pass as well. Inventory,
+ // seats, vehicles and actual save restoration still belong to restoreOnStart.
+ const resume=readGame(saveKey)
+ if(resume&&!resume.drive&&!resume.seated){
+  x=resume.x;z=resume.z;yaw=resume.yaw;pitch=resume.pitch
+ }
+ if(window.pinskRestrictLighting||window.pinskSafeGraphics){
+  renderLevel=(parent.navigator.deviceMemory??4)<=2?2:1
+  size()
+ }
+ performance.mark('pinsk-street-built')
  report(86,'Рисуем первый кадр улицы')
  window.pinskBootComplete=true;dirty=true
  await giveWay()
