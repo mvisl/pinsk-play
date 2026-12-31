@@ -683,10 +683,18 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
  // watchdog can also run on browsers prioritising scheduler continuations.
  const bootStart=performance.now();
  let lastBreak=bootStart;
- function giveWay(){
+ // A throttled zero-delay timer used to consume the *next* budget too.
+ // Use a normal task, and measure only elapsed work after it resumes.
+ const channel=typeof MessageChannel==='function'?new MessageChannel():null;
+ async function giveWay(){
   if(globalThis.scheduler?.yield&&performance.now()-lastBreak<40)return scheduler.yield();
+  if(globalThis.scheduler?.postTask)await scheduler.postTask(()=>{});
+  else if(channel)await new Promise(resolve=>{
+   channel.port1.onmessage=()=>resolve();
+   channel.port2.postMessage(0);
+  });
+  else await new Promise(resolve=>setTimeout(resolve,0));
   lastBreak=performance.now();
-  return new Promise(resolve=>setTimeout(resolve,0));
  }
  const report=(n,text)=>parent.pinskLoadingStage(n,text);
  const prototype=THREE.TextureLoader.prototype,load=prototype.load,queued=[]
@@ -853,6 +861,7 @@ export async function compact641(page,stage,safe=false,compactDevice=/Android/i.
   if(performance.now()-slice>=6){await giveWay();slice=performance.now()}
  }
  performance.measure('pinsk-qa-texture-callbacks',{start:assetsStarted,end:performance.now()})
+ channel?.port1.close();channel?.port2.close();
  drained=true;queued.length=0;dirty=true
 
  })().catch(e=>{document.getElementById('err').textContent=String(e)})`

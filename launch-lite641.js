@@ -1,6 +1,6 @@
 import { watchUpdates } from './updates.js?base-cache=2'
 import {read641,readCore641} from './read641.js?startup=57'
-import {compact641} from './compact641.js?startup=70'
+import {compact641} from './compact641.js?startup=71'
 import {base,delta,download641,openParts,makeLazy,parts,readPart,street641,classicStreet641,avatar641,readAvatar641,street60,street57,dialogue57} from './parts641.js?startup=70'
 const release=delta.version
 const android=/Android/i.test(navigator.userAgent)

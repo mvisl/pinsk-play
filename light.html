@@ -64,7 +64,7 @@ if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) location.replace('./legacy.html'
   retry.onclick=()=>location.reload()
  }
  const timeout=setTimeout(recover,15000)
- import('./launch-lite641.js?startup=70').then(({startLight641})=>{
+ import('./launch-lite641.js?startup=71').then(({startLight641})=>{
   clearTimeout(timeout)
   retry.hidden=true
   startLight641()
